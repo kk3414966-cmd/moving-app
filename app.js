@@ -280,86 +280,9 @@ let downOnBackdrop = false; // 從視窗裡按下、拖到外面放開，不算�
 $('#modal').addEventListener('pointerdown', e => { downOnBackdrop = e.target === e.currentTarget; });
 $('#modal').addEventListener('click', e => { if (e.target === e.currentTarget && downOnBackdrop) closeModal(); });
 
-// 修改畫面：行程、收支都用同一種樣子（上面「取消／保存」，一行一個項目，下面刪除）
+// 修改畫面：行程、支出、收入、繳卡費都用同一個（在 calendar.js 的 openForm）
 function editRecord(col, id) {
-  if (col === 'events') return CAL.openForm(id);
-  const r = db.get(col, id);
-  if (!r) return;
-  const cats = L.categories(), accs = db.all('accounts').map(a => a.name);
-  const opt = (list, v) => list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
-  const seg = (name, list, v) => `<div class="seg-pick">${list.map(([val, t]) => `<label class="sp sp-${val}"><input type="radio" name="${name}" value="${val}" ${v === val ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>`;
-  const job = r.eventId && db.get('events', r.eventId);
-  openModal(`<form id="txform">
-    <div class="sheet-head"><button type="button" data-close>取消</button><b>修改收支</b><button type="submit" class="primary">保存</button></div>
-    ${seg('type', [['expense', '支出'], ['income', '收入'], ['transfer', '繳卡費']], r.type)}
-    <label class="amt-big"><span>$</span><input name="amount" type="number" inputmode="numeric" value="${esc(r.amount)}" placeholder="0"></label>
-    <input name="note" class="f-title" value="${esc(r.note || '')}" placeholder="買了什麼（例：零食、加油）" autocomplete="off">
-    ${job ? `<button type="button" class="link-card" data-ev="${job.id}">🚚 這筆是工作「${esc(evTitle(job))}」的收入 › 打開行程</button>` : ''}
-    <div class="f-row"><span>日期</span><div><input type="date" name="date" value="${r.date}"><span class="tp" data-tp="time" data-v="${r.time || '12:00'}"></span></div></div>
-    <div class="f-row notr"><span>分類</span><select name="category">${opt(cats.map(c => c.name), r.category)}<option value="__new">＋ 新增分類…</option></select></div>
-    <div class="add-row hide" id="newcat"><input id="newcat-name" placeholder="新分類的名稱，例如：淘寶"><button type="button" class="primary" id="newcat-ok">加入</button></div>
-    <div class="sync hide" id="sync">
-      <label class="check"><input type="checkbox" name="syncAll" checked> 名稱有「<input name="syncKey" class="inline" value="${esc((r.note || '').split(/[\s*]/)[0])}">」的消費全部一起改（<b id="sync-n">0</b> 筆）</label>
-      <label class="check"><input type="checkbox" name="syncRule" checked> 以後抓到這種消費，自動用這個分類</label></div>
-    <div class="f-row"><span id="acc-l">${r.type === 'transfer' ? '繳哪張卡' : '付款'}</span><select name="account">${opt(accs, r.type === 'transfer' ? r.to : (r.account || '現金'))}</select></div>
-    <div class="f-row notr"><span>公私</span>${seg('biz', [['公', '公帳（工作）'], ['私', '私帳（自己）']], r.biz || '私')}</div>
-    <button type="button" class="danger wide" data-del>刪除這筆</button>
-  </form>`);
-  const form = $('#txform');
-  CAL.drawTp(form.querySelector('.tp'));
-  let timeTouched = !!r.time;
-  form.querySelector('.tp').addEventListener('change', () => { timeTouched = true; });
-  // 繳卡費：不用分類、公私；「付款」改成「繳哪張卡」
-  const byType = () => {
-    const tr = form.type.value === 'transfer';
-    form.querySelectorAll('.notr').forEach(x => x.classList.toggle('hide', tr));
-    $('#acc-l').textContent = tr ? '繳哪張卡' : '付款';
-  };
-  byType();
-  form.querySelectorAll('[name=type]').forEach(x => x.addEventListener('change', byType));
-  // 改分類：可以新增分類，也可以把同一家店的消費全部一起改
-  const sync = form.querySelector('#sync');
-  const others = () => L.sameMerchant(form.syncKey.value.trim(), form.type.value).filter(t => t.id !== id);
-  const showSync = () => { sync.classList.toggle('hide', form.category.value === r.category); $('#sync-n').textContent = others().length; };
-  const nc = form.querySelector('#newcat'), ncName = form.querySelector('#newcat-name');
-  let lastCat = form.category.value;
-  form.category.addEventListener('change', () => {
-    if (form.category.value === '__new') { nc.classList.remove('hide'); ncName.focus(); form.category.value = lastCat; return; }
-    lastCat = form.category.value; showSync();
-  });
-  const addNew = async () => {
-    const name = ncName.value.trim();
-    if (!name) return toast('先打分類名稱');
-    if (!L.catOf(name)) await db.add('categories', { name, kind: form.type.value === 'income' ? 'income' : 'expense', work: false, bizMode: '私', keywords: [], order: L.categories().length });
-    if (![...form.category.options].some(o => o.value === name)) form.category.insertAdjacentHTML('afterbegin', `<option>${esc(name)}</option>`);
-    form.category.value = lastCat = name; nc.classList.add('hide'); ncName.value = ''; showSync();
-  };
-  form.querySelector('#newcat-ok').onclick = addNew;
-  ncName.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addNew(); } });
-  form.syncKey.addEventListener('input', showSync);
-  form.onsubmit = async e => {
-    e.preventDefault();
-    const data = Object.fromEntries(new FormData(form));
-    const { syncAll, syncKey, syncRule } = data; delete data.syncAll; delete data.syncKey; delete data.syncRule;
-    data.amount = +data.amount || 0;
-    if (!data.amount) return toast('請輸入金額');
-    if (!timeTouched) data.time = r.time || '';
-    let msg = '已保存';
-    if (data.type === 'transfer') { data.to = data.account; delete data.account; data.from = '銀行戶頭'; data.category = '繳卡費'; delete data.biz; }
-    else if (data.category !== r.category) {
-      if (data.biz === r.biz) data.biz = L.bizFor({ ...r, ...data }, data.date); // 公私照新分類重算
-      const key = (syncKey || '').trim();
-      if (syncAll && key) { const list = others(); await L.recategorize(list, data.category); msg = `已把 ${list.length + 1} 筆一起改成「${data.category}」`; }
-      if (syncRule && key) await db.saveSettings({ merchantRules: { ...L.merchantRules(), [key]: data.category } });
-    }
-    await db.update(col, id, data);
-    toast(msg); closeModal(); render();
-  };
-  form.querySelector('[data-del]').addEventListener('click', async () => {
-    if (!confirm('確定要刪除這筆嗎？')) return;
-    await db.remove(col, id);
-    toast('已刪除'); closeModal(); render();
-  });
+  if (col === 'events') CAL.openForm(id); else CAL.openForm(null, null, null, id);
 }
 
 // ================= 設定 =================

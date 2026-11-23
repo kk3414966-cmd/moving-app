@@ -184,33 +184,73 @@ async function markDone(id) {
   C.toast('已標記完成'); openEvent(id); C.render();
 }
 
-// ================= 新增／編輯表單 =================
-export function openForm(id, date, copyFrom) {
+// ================= 新增／修改畫面（行程、支出、收入、繳卡費都用這一個）=================
+// 最上面四顆按鈕切換；行程才有的（全天、結束、重複、客源、標籤）和記帳才有的（金額、分類、付款、公私）照選的顯示
+const KINDS = [['event', '行程'], ['expense', '支出'], ['income', '收入'], ['transfer', '繳卡費']];
+export function openForm(id, date, copyFrom, txId) {
+  const tx0 = txId ? db.get('transactions', txId) : null;
+  if (txId && !tx0) return;
   const src = id ? db.get('events', id) : copyFrom ? { ...db.get('events', copyFrom), done: false, amount: 0 } : null;
-  const e = src || { title: '', date: date || C.state.selDay || today(), allDay: false, time: '', endTime: '', label: L.autoLabels().note, repeat: '', note: '' };
+  const e = src || (tx0 ? { title: tx0.note || tx0.category || '', date: tx0.date, time: tx0.time || '', note: tx0.memo || '' }
+    : { title: '', date: date || C.state.selDay || today(), allDay: false, time: '', endTime: '', label: L.autoLabels().note, repeat: '', note: '' });
+  const kind0 = tx0 ? tx0.type : 'event';
   const curLabel = +L.eventLabel(e);
-  const allDay = e.allDay || !e.time;
+  const allDay = !tx0 && (e.allDay || !e.time);
   const startT = e.time || defaultStart(e.date);
   // 結束：有設定就用設定的，沒設定就是開始往後一小時
   const endO = e.time && e.endTime ? { date: e.endDate || e.date, time: e.endTime } : plusHour(e.date, startT);
-  let endTouched = !!(e.time && e.endTime);
-  C.openModal(`<form id="evform" data-id="${id || ''}">
-    <div class="sheet-head"><button type="button" data-close>取消</button><b>${id ? '編輯行程' : '建立新行程'}</b><button type="submit" class="primary">保存</button></div>
-    <textarea name="title" class="f-title" rows="1" enterkeyhint="enter" placeholder="行程標題（必填）" autocomplete="off">${esc(e.title)}</textarea>
-    <div class="f-row"><span>全天</span><label class="switch"><input type="checkbox" name="allDay" ${allDay ? 'checked' : ''}><i></i></label></div>
-    <div class="f-row"><span>開始</span><div><input type="date" name="date" value="${e.date}"><span class="tp tm" data-tp="time" data-v="${startT}"></span></div></div>
-    <div class="f-row"><span>結束</span><div><input type="date" name="endDate" value="${endO.date}"><span class="tp tm" data-tp="endTime" data-v="${endO.time}"></span></div></div>
+  let endTouched = !!(e.time && e.endTime), timeTouched = !tx0 || !!tx0.time, bizTouched = false;
+  const accs = db.all('accounts').map(a => a.name);
+  const opt = (list, v) => list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const job = tx0?.eventId && db.get('events', tx0.eventId);
+  const editing = id || txId;
+  C.openModal(`<form id="evform" data-id="${id || ''}" data-tx="${txId || ''}">
+    <div class="sheet-head"><button type="button" data-close>取消</button><b>${editing ? '修改' : '新增'}</b><button type="submit" class="primary">保存</button></div>
+    <div class="seg-pick">${KINDS.map(([v, t]) => `<label class="sp sp-${v}"><input type="radio" name="kind" value="${v}" ${kind0 === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+    <label class="amt-big mo"><span>$</span><input name="amount" type="number" inputmode="numeric" value="${tx0 ? esc(tx0.amount) : ''}" placeholder="0"></label>
+    <textarea name="title" class="f-title" rows="1" enterkeyhint="enter" autocomplete="off">${esc(e.title)}</textarea>
+    ${job ? `<button type="button" class="link-card mo" data-ev="${job.id}">🚚 這筆是工作「${esc(evTitle(job))}」的收入 › 打開行程</button>` : ''}
+    <div class="f-row ev"><span>全天</span><label class="switch"><input type="checkbox" name="allDay" ${allDay ? 'checked' : ''}><i></i></label></div>
+    <div class="f-row"><span id="start-l">開始</span><div><input type="date" name="date" value="${e.date}"><span class="tp tm" data-tp="time" data-v="${startT}"></span></div></div>
+    <div class="f-row ev"><span>結束</span><div><input type="date" name="endDate" value="${endO.date}"><span class="tp tm" data-tp="endTime" data-v="${endO.time}"></span></div></div>
     <div class="f-row tm"><span>時制</span><div><button type="button" class="link" data-c-tf>${tfLabel()}</button></div></div>
-    <div class="f-row"><span>重複</span><select name="repeat">${Object.entries(REPEAT).map(([v, t]) => `<option value="${v}" ${(e.repeat || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-    <div class="f-row"><span>客源</span><select name="lead">${L.leadOptions(e.lead)}</select></div>
-    <div class="f-row col"><span class="row-between">標籤<button type="button" class="link" data-c-labels>✎ 編輯標籤</button></span><div class="labels">${L.labels().map(l => `<label class="lb"><input type="radio" name="label" value="${l.id}" ${curLabel === l.id ? 'checked' : ''}><i style="background:${l.color}"></i>${esc(l.name || '　')}</label>`).join('')}</div></div>
-    <div class="f-row col"><span>備註</span><textarea name="note" rows="6" placeholder="備註">${esc(e.note || '')}</textarea></div>
-    ${id ? `<p class="muted">工作完成：在標題最前面加上 $金額（例：$3000 03.西區北區0.3 nam 賴），按保存就會記收入。</p>
-      <div class="row"><button type="button" data-c-dup="${id}">複製行程</button><button type="button" data-c-copy="${id}">複製文字</button></div>
-      <button type="button" class="danger wide" data-c-del="${id}">刪除這個行程</button>` : ''}
+    <div class="f-row ev"><span>重複</span><select name="repeat">${Object.entries(REPEAT).map(([v, t]) => `<option value="${v}" ${(e.repeat || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div class="f-row ev"><span>客源</span><select name="lead">${L.leadOptions(e.lead)}</select></div>
+    <div class="f-row col ev"><span class="row-between">標籤<button type="button" class="link" data-c-labels>✎ 編輯標籤</button></span><div class="labels">${L.labels().map(l => `<label class="lb"><input type="radio" name="label" value="${l.id}" ${curLabel === l.id ? 'checked' : ''}><i style="background:${l.color}"></i>${esc(l.name || '　')}</label>`).join('')}</div></div>
+    <div class="f-row ei"><span>分類</span><select name="category"></select></div>
+    <div class="add-row hide" id="newcat"><input id="newcat-name" placeholder="新分類的名稱，例如：淘寶"><button type="button" class="primary" id="newcat-ok">加入</button></div>
+    ${tx0 ? `<div class="sync hide" id="sync">
+      <label class="check"><input type="checkbox" name="syncAll" checked> 名稱有「<input name="syncKey" class="inline" value="${esc((tx0.note || '').split(/[\s*]/)[0])}">」的消費全部一起改（<b id="sync-n">0</b> 筆）</label>
+      <label class="check"><input type="checkbox" name="syncRule" checked> 以後抓到這種消費，自動用這個分類</label></div>` : ''}
+    <div class="f-row mo"><span id="acc-l">付款</span><select name="account">${opt(accs, tx0 ? (tx0.type === 'transfer' ? tx0.to : tx0.account || '現金') : (L.isCard(db.settings().defaultAccount) ? db.settings().defaultAccount : '現金'))}</select></div>
+    <div class="f-row ei"><span>公私</span><div class="seg-pick">${[['公', '公帳（工作）'], ['私', '私帳（自己）']].map(([v, t]) => `<label class="sp sp-biz"><input type="radio" name="biz" value="${v}" ${(tx0?.biz || '私') === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>
+    <div class="f-row col"><span>備註</span><textarea name="note" rows="4" placeholder="備註">${esc(e.note || '')}</textarea></div>
+    <p class="muted ev">工作完成：在標題最前面加上 $金額（例：$3000 03.西區北區0.3 nam 賴），按保存就會記收入。</p>
+    ${id ? `<div class="row ev"><button type="button" data-c-dup="${id}">複製行程</button><button type="button" data-c-copy="${id}">複製文字</button></div>` : ''}
+    ${id ? `<button type="button" class="danger wide" data-c-del="${id}">刪除這筆</button>` : txId ? '<button type="button" class="danger wide" data-tx-del>刪除這筆</button>' : ''}
   </form>`);
   const f = document.querySelector('#evform');
-  const sync = () => f.querySelectorAll('.tm').forEach(t => t.classList.toggle('hide', f.allDay.checked));
+  const kind = () => f.kind.value;
+  // 分類跟著支出／收入換；切過去再切回來，原本選的分類還在
+  const catByKind = tx0 ? { [tx0.type === 'income' ? 'income' : 'expense']: tx0.category } : {};
+  const fillCats = () => {
+    const k = kind() === 'income' ? 'income' : 'expense', def = k === 'income' ? '其他收入' : '其他支出', cur = catByKind[k] || def;
+    const names = L.categories().filter(c => (c.kind || 'expense') === k).map(c => c.name);
+    if (!names.includes(cur)) names.unshift(cur);
+    f.category.innerHTML = opt(names, cur) + '<option value="__new">＋ 新增分類…</option>';
+  };
+  const sync = () => {
+    const k = kind(), isEv = k === 'event';
+    f.querySelectorAll('.ev').forEach(x => x.classList.toggle('hide', !isEv));
+    f.querySelectorAll('.mo').forEach(x => x.classList.toggle('hide', isEv));
+    f.querySelectorAll('.ei').forEach(x => x.classList.toggle('hide', isEv || k === 'transfer'));
+    f.querySelectorAll('.tm').forEach(t => t.classList.toggle('hide', isEv && f.allDay.checked));
+    if (isEv || k === 'transfer') f.querySelector('#newcat').classList.add('hide');
+    f.querySelector('#start-l').textContent = isEv ? '開始' : '日期';
+    f.querySelector('#acc-l').textContent = k === 'transfer' ? '繳哪張卡' : '付款';
+    f.title.placeholder = isEv ? '行程標題（必填）' : k === 'transfer' ? '例：繳台新' : '買了什麼（例：零食、加油）';
+  };
+  fillCats();
   f.querySelectorAll('.tp').forEach(drawTp);
   sync();
   const growTitle = () => { f.title.style.height = 'auto'; f.title.style.height = Math.min(f.title.scrollHeight, 140) + 'px'; };
@@ -221,20 +261,73 @@ export function openForm(id, date, copyFrom) {
     if (f.allDay.checked) { if (f.endDate.value < f.date.value) f.endDate.value = f.date.value; return; }
     if (!endTouched || dt(f.endDate.value, f.endTime.value) < dt(f.date.value, f.time.value)) setEnd(plusHour(f.date.value, f.time.value));
   };
+  // 改分類：可以新增分類，也可以把同一家店的消費全部一起改
+  const syncBox = f.querySelector('#sync');
+  const others = () => L.sameMerchant(f.syncKey.value.trim(), kind()).filter(t => t.id !== txId);
+  const showSync = () => { if (!syncBox) return; syncBox.classList.toggle('hide', f.category.value === tx0.category); f.querySelector('#sync-n').textContent = others().length; };
+  const nc = f.querySelector('#newcat'), ncName = f.querySelector('#newcat-name');
+  let lastCat = f.category.value;
+  const addNew = async () => {
+    const name = ncName.value.trim();
+    if (!name) return C.toast('先打分類名稱');
+    if (!L.catOf(name)) await db.add('categories', { name, kind: kind() === 'income' ? 'income' : 'expense', work: false, bizMode: '私', keywords: [], order: L.categories().length });
+    if (![...f.category.options].some(o => o.value === name)) f.category.insertAdjacentHTML('afterbegin', `<option>${esc(name)}</option>`);
+    f.category.value = lastCat = catByKind[kind() === 'income' ? 'income' : 'expense'] = name; nc.classList.add('hide'); ncName.value = ''; showSync();
+  };
+  f.querySelector('#newcat-ok').onclick = addNew;
+  ncName.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); addNew(); } });
+  f.syncKey?.addEventListener('input', showSync);
   f.addEventListener('change', ev => {
     const n = ev.target.name;
-    if (n === 'allDay') { sync(); fixEnd(); }
-    else if (n === 'date' || n === 'time') fixEnd();
+    if (n === 'kind') { fillCats(); lastCat = f.category.value; sync(); }
+    else if (n === 'category') {
+      if (f.category.value === '__new') { nc.classList.remove('hide'); ncName.focus(); f.category.value = lastCat; return; }
+      lastCat = catByKind[kind() === 'income' ? 'income' : 'expense'] = f.category.value; showSync();
+    }
+    else if (n === 'biz') bizTouched = true;
+    else if (n === 'allDay') { sync(); fixEnd(); }
+    else if (n === 'date' || n === 'time') { if (n === 'time') timeTouched = true; fixEnd(); }
     else if (n === 'endDate' || n === 'endTime') {
       endTouched = true;
       if (!f.allDay.checked && dt(f.endDate.value, f.endTime.value) < dt(f.date.value, f.time.value)) { endTouched = false; setEnd(plusHour(f.date.value, f.time.value)); C.toast('結束不能比開始早，已改成開始後一小時'); }
       else if (f.allDay.checked && f.endDate.value < f.date.value) f.endDate.value = f.date.value;
     }
   });
-  if (!id) setTimeout(() => f.title.focus(), 50);
+  f.querySelector('[data-tx-del]')?.addEventListener('click', async () => {
+    if (!confirm('確定要刪除這筆嗎？')) return;
+    await db.remove('transactions', txId);
+    C.toast('已刪除'); C.closeModal(); C.render();
+  });
+  if (!editing) setTimeout(() => f.title.focus(), 50);
   f.onsubmit = async ev => {
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(f));
+    if (d.kind === 'event') return saveEvent(d);
+    // ---- 記帳（支出、收入、繳卡費）----
+    const amount = +d.amount || 0;
+    if (!amount) return C.toast('請輸入金額');
+    if (id && db.all('transactions').some(x => x.eventId === id) && !confirm('這個行程會改成一筆記帳，原本連在行程上的收支會一起刪掉，確定嗎？')) return;
+    const tx = { type: d.kind, amount, note: d.title.trim(), date: d.date, time: timeTouched ? d.time : (tx0?.time || ''), memo: d.note };
+    let msg = '已保存';
+    if (d.kind === 'transfer') Object.assign(tx, { to: d.account, from: '銀行戶頭', category: '繳卡費', account: '', biz: '' });
+    else {
+      Object.assign(tx, { category: d.category, account: d.account, biz: d.biz });
+      if (!bizTouched && (!tx0 || d.category !== tx0.category)) tx.biz = L.bizFor(tx, tx.date) || d.biz; // 公私照分類算
+      if (tx0 && d.category !== tx0.category && d.syncKey?.trim()) {
+        const key = d.syncKey.trim();
+        if (d.syncAll) { const list = others(); await L.recategorize(list, d.category); msg = `已把 ${list.length + 1} 筆一起改成「${d.category}」`; }
+        if (d.syncRule) await db.saveSettings({ merchantRules: { ...L.merchantRules(), [key]: d.category } });
+      }
+    }
+    if (tx0) await db.update('transactions', txId, tx);
+    else await db.add('transactions', { ...tx, source: '手動' });
+    if (id) { // 原本是行程，改成記帳
+      for (const x of db.all('transactions').filter(x => x.eventId === id)) await db.remove('transactions', x.id);
+      await db.remove('events', id);
+    }
+    C.toast(msg); C.state.selDay = tx.date; C.closeModal(); C.render();
+  };
+  async function saveEvent(d) {
     if (!d.title.trim()) return C.toast('請輸入行程標題');
     // 結束沒有或比開始早，一律用開始後一小時，不會出現往前的時間
     let endD = d.endDate || d.date, endT = d.endTime;
@@ -253,6 +346,7 @@ export function openForm(id, date, copyFrom) {
       if (j.done) Object.assign(rec, { done: true, amount: j.amount });
     } else rec.type = 'event';
     const evId = id ? (await db.update('events', id, rec)).id : (await db.add('events', { done: false, amount: 0, ...rec, source: '手動' })).id;
+    if (tx0) await db.remove('transactions', txId); // 原本是記帳，改成行程
     // 標題有金額（$3000、-$500 幫手…）→ 統計跟著改：這個行程底下的收支重新產生
     const linked = db.all('transactions').filter(x => x.eventId === evId);
     const money = p?.txs?.length ? p.txs : null;
@@ -266,7 +360,7 @@ export function openForm(id, date, copyFrom) {
       }
     } else for (const x of linked) if (x.date !== rec.date) await db.update('transactions', x.id, { date: rec.date });
     C.toast(money ? '已保存，統計已更新' : '已保存'); C.state.selDay = rec.date; C.closeModal(); C.render();
-  };
+  }
 }
 
 // 時間選單：照 12／24 小時制畫（手機內建的時間欄位跟著手機設定，改不了，所以自己畫）。隱藏欄位存 24 小時制 HH:mm
@@ -344,11 +438,12 @@ document.addEventListener('click', async ev => {
     // 從新增／編輯表單進來：存完標籤回到表單，已經填的內容保留
     const f = document.querySelector('#evform');
     if (!f) return openLabelEditor();
-    const draft = Object.fromEntries(new FormData(f)), allDay = f.allDay.checked, editId = f.dataset.id;
+    const draft = Object.fromEntries(new FormData(f)), allDay = f.allDay.checked, editId = f.dataset.id, editTx = f.dataset.tx;
     return openLabelEditor(() => {
-      openForm(editId || null, draft.date);
+      openForm(editId || null, draft.date, null, editTx || null);
       const g = document.querySelector('#evform');
-      for (const [k, v] of Object.entries(draft)) if (g[k] && g[k].type !== 'radio' && k !== 'label') g[k].value = v;
+      g.querySelector(`[name=kind][value="${draft.kind}"]`)?.click();
+      for (const [k, v] of Object.entries(draft)) if (g[k] && g[k].type !== 'radio' && k !== 'label' && k !== 'kind') g[k].value = v;
       g.querySelectorAll('.tp').forEach(drawTp); // 時間選單照剛填的值重畫
       g.allDay.checked = allDay; g.allDay.dispatchEvent(new Event('change'));
       g.querySelector(`[name=label][value="${draft.label}"]`)?.click();
