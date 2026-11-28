@@ -189,7 +189,10 @@ export function monthStats(ym) {
   const groupBy = (list, key) => list.reduce((m, x) => (m[key(x)] = (m[key(x)] || 0) + (+x.amount || 0), m), {});
 
   const service = {};
-  for (const j of jobs) for (const s of j.services || []) {
+  // 老闆 11/28 規則：3＝全部我搬（基本款）；3 再加 6／8／9（長途、打包、復位）時，3 不另外算，只記後面那些特別服務
+  // 例：03→全部我搬；036→長途；038→打包；0389→打包＋復位；0368→長途＋打包
+  const svcOf = j => { const a = [...new Set(j.services || [])]; return a.includes('3') && ['6', '8', '9'].some(x => a.includes(x)) ? a.filter(x => x !== '3') : a; };
+  for (const j of jobs) for (const s of svcOf(j)) {
     const o = service[s] = service[s] || { count: 0, done: 0, total: 0 };
     o.count++; if (j.done) { o.done++; o.total += +j.amount || 0; }
   }
