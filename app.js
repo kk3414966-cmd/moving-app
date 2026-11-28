@@ -626,7 +626,7 @@ async function quoteToCalendar() {
       const area = x => (String(x || '').match(/[\u4e00-\u9fa5]{1,3}[區鄉鎮市]/) || [''])[0];
       const route = [area(q.from), area(q.to)].filter(Boolean).join('');
       const title = q.calTitle || [route, q.name].filter(Boolean).join(' ');
-      const note = ['報價單 ' + (q.no || ''), '舊址：' + (q.from || ''), '新址：' + (q.to || ''), '總價 NT$' + q.total + '，訂金 NT$' + q.dep, q.sig ? '客人已簽名' : '', q.custNote ? '客人備註：' + q.custNote : '', q.date ? '客人填的日期：' + q.date : ''].filter(Boolean).join('\n');
+      const note = ['報價單 ' + (q.no || ''), '舊址：' + (q.from || ''), '新址：' + (q.to || ''), '總價 NT, q.sig ? '客人已簽名' : '', q.custNote ? '客人備註：' + q.custNote : '', q.date ? '客人填的日期：' + q.date : ''].filter(Boolean).join('\n'); + q.total + (q.totalHi > q.total ? '～NT, q.sig ? '客人已簽名' : '', q.custNote ? '客人備註：' + q.custNote : '', q.date ? '客人填的日期：' + q.date : ''].filter(Boolean).join('\n'); + q.totalHi : '') + '，訂金 NT, q.sig ? '客人已簽名' : '', q.custNote ? '客人備註：' + q.custNote : '', q.date ? '客人填的日期：' + q.date : ''].filter(Boolean).join('\n'); + q.dep, q.sig ? '客人已簽名' : '', q.custNote ? '客人備註：' + q.custNote : '', q.date ? '客人填的日期：' + q.date : ''].filter(Boolean).join('\n');
       if (!dt) { await db.quoteUpdate(q.id, { calDone: true, calFail: true }); toast('「' + q.name + '」確認了，但日期看不懂，請自己加行程'); continue; }
       const endT = dt.time ? (() => { const [h, mi] = dt.time.split(':').map(Number); return String((h + 1) % 24).padStart(2, '0') + ':' + String(mi).padStart(2, '0'); })() : '';
       const rec = { type: 'event', title, date: dt.date, endDate: '', allDay: !dt.time, time: dt.time, endTime: endT, repeat: '', label: 0, note, lead: '', done: false, amount: 0, source: '報價單', quoteId: q.id };
