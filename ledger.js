@@ -127,16 +127,41 @@ export async function recategorize(list, category) {
 }
 // 記住「名稱包含 X → 分類 Y」，之後從 Gmail 抓到的自動套用
 export const merchantRules = () => db.settings().merchantRules || {};
-export const ruleFor = note => {
+// 規則的值：舊的是分類名稱（字串），新的是 { category, biz }（連公私一起記）
+export const ruleOf = note => {
   const n = (note || '').toLowerCase();
-  return Object.entries(merchantRules()).find(([k]) => n.includes(k.toLowerCase()))?.[1];
+  const v = Object.entries(merchantRules()).find(([k]) => k && n.includes(k.toLowerCase()))?.[1];
+  return !v ? null : typeof v === 'string' ? { category: v } : v;
 };
+export const ruleFor = note => ruleOf(note)?.category;
+export const ruleText = v => typeof v === 'string' ? v : `${v.category}${v.biz ? '・' + (v.biz === '公' ? '公帳' : '私帳') : ''}`;
+// 一次改好幾筆：分類、公私（biz 沒給就照分類的設定算）
+export async function bulkEdit(list, { category, biz }) {
+  await loadDaysOf(list);
+  for (const t of list) {
+    const cat = category || t.category;
+    await db.update('transactions', t.id, { category: cat, biz: biz || bizFor({ ...t, category: cat }, t.date) });
+  }
+}
+// 分類分「工作」「個人」兩組，常用的排前面（看手機裡最近的帳用了幾次）
+export function categoryGroups(kind) {
+  const k = kind === 'income' ? 'income' : 'expense';
+  const used = {};
+  for (const t of db.all('transactions')) if (t.type === k) used[t.category] = (used[t.category] || 0) + 1;
+  const list = categories().filter(c => (c.kind || 'expense') === k)
+    .sort((a, b) => (used[b.name] || 0) - (used[a.name] || 0) || (a.order ?? 0) - (b.order ?? 0));
+  const isWork = c => k === 'income' ? !!c.work : bizModeOf(c) !== '私';
+  return { work: list.filter(isWork), personal: list.filter(c => !isWork(c)) };
+}
 
 /** 把確認卡片上的解析結果寫入資料庫，回傳寫了哪些東西 */
 export async function saveParsed(p, source = '手動') {
   const saved = [];
   let eventId = null;
-  if (p.event) {
+  // 不是工作、有金額（-$1000 幫手、+$2000 紅包）：今天和以前的只記收支，不放行程（未來的照放，官網才會擋時段）
+  const moneyOnly = p.event && p.event.type !== 'job' && p.txs.length && source !== 'TimeTree' && !p.event.repeat
+    && (p.event.date || p.date || ymd(new Date())) <= ymd(new Date());
+  if (p.event && !moneyOnly) {
     const ev = { ...p.event, raw: p.raw, source };
     if (!ev.lead) { const ld = leadFromTitle(ev.title || p.raw); if (ld) ev.lead = ld; }
     if (ev.label == null) {
@@ -146,7 +171,7 @@ export async function saveParsed(p, source = '手動') {
     const open = ev.type === 'job' && ev.done ? findOpenJob(ev) : null;
     if (open) {
       // 跟 TimeTree 習慣一樣：完成後標題最前面寫上實收金額
-      const title = /^\s*(\$|\d+-\d+\s)/.test(open.title || '') ? open.title : `$${ev.amount} ${open.title || ''}`.trim();
+      const title = /^\s*(\$|\d+[-_]\d+\s)/.test(open.title || '') ? open.title : `$${ev.amount} ${open.title || ''}`.trim();
       await db.update('events', open.id, { done: true, amount: ev.amount, doneRaw: p.raw, title });
       eventId = open.id; saved.push({ col: 'events', id: open.id, matched: true });
       p.txs.forEach(t => { if (t.matchJob) t.date = open.date; });

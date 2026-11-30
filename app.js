@@ -435,7 +435,7 @@ function openCategoryEditor() {
     ${group('支出', cats.filter(c => c.kind !== 'income'), 'expense')}
     ${group('收入', cats.filter(c => c.kind === 'income'), 'income')}
     ${rules.length ? `<h4>信用卡消費自動分類</h4><p class="muted">在明細改分類時勾「以後自動用這個分類」就會出現在這裡。</p>
-      <div class="kws">${rules.map(([k, v]) => `<span class="kw">${esc(k)} → ${esc(v)}<button data-rule-del="${esc(k)}">✕</button></span>`).join('')}</div>` : ''}
+      <div class="kws">${rules.map(([k, v]) => `<span class="kw">${esc(k)} → ${esc(L.ruleText(v))}<button data-rule-del="${esc(k)}">✕</button></span>`).join('')}</div>` : ''}
   </div>`);
   if (open) $('#modal-body').scrollTop = keep;
   const body = $('#modal-body');
@@ -496,7 +496,7 @@ function reviewImport(items, title, extra = {}) {
   const { bills = [], replaceIds = [] } = extra, skip = new Set(replaceIds);
   const errors = items.filter(x => x.error), list = items.filter(x => !x.error);
   // 套用「名稱有 X → 分類 Y」的規則，公私照分類的設定
-  list.forEach(x => { x.dup = L.findDuplicate(x, skip); x.category = L.ruleFor(x.note) || x.category; x.biz = x.biz || L.bizFor(x, x.date) || '私'; });
+  list.forEach(x => { const r = L.ruleOf(x.note); x.dup = L.findDuplicate(x, skip); x.category = r?.category || x.category; x.biz = r?.biz || x.biz || L.bizFor(x, x.date) || '私'; });
   const cats = L.categories().map(c => c.name);
   openModal(`<h3>${esc(title)}</h3>
     ${errors.map(e => `<p class="warn">${esc(e.error)}</p>`).join('')}

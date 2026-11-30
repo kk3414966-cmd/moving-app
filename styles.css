@@ -464,3 +464,39 @@ button.sm { padding: 3px 10px; font-size: 13px; white-space: nowrap; }
 .cms-catmine { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; font-size: 14px; }
 .cms-catmine span { background: #eef2f8; border-radius: 999px; padding: 4px 10px; }
 .cms-catmine button { border: 0; background: none; cursor: pointer; padding: 0 0 0 4px; }
+
+/* ===== 2026/12/1 行事曆變清楚：上面切換、每天右下收支合計 ===== */
+.cal-show { display: flex; align-items: center; gap: 6px; padding: 2px 8px 6px; flex-wrap: wrap; }
+.cal-show button { font-size: 13px; padding: 3px 12px; border-radius: 14px; }
+.cal-show button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.cal-show .muted { font-size: 12px; margin-left: auto; }
+.tc { min-height: 104px; }
+.tt-sum { position: absolute; right: 2px; bottom: 1px; display: flex; flex-direction: column; align-items: flex-end; font-size: 9.5px; line-height: 11px; pointer-events: none; }
+.tt-sum b { font-weight: 700; }
+.wdate .tt-sum { position: static; margin-top: 4px; font-size: 11px; line-height: 13px; }
+@media (min-width: 900px) {
+  .tc { min-height: 160px; }
+  .tt-sum { flex-direction: row; gap: 6px; font-size: 12px; line-height: 14px; right: 5px; bottom: 3px; }
+}
+/* 當天清單：行程／收入／支出 三段 */
+.day-sec { display: flex; align-items: center; gap: 6px; margin: 14px 0 2px; font-size: 15px; }
+.day-sec b { margin-left: auto; } .day-sec button { margin-left: auto; }
+.trow.pick { cursor: pointer; align-items: center; }
+.trow.pick input { width: 20px; height: 20px; flex: none; }
+.pick-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 10px 4px; background: var(--card); border-top: 1px solid var(--line); margin-top: 8px; }
+.pick-bar span { margin-right: auto; }
+/* 分類按鈕：工作／個人 */
+.cat-grid { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.cat-grid > small { color: var(--muted); font-size: 12px; }
+.cat-grid .chips { margin-bottom: 4px; }
+.cc { font-size: 14px; padding: 5px 12px; border-radius: 16px; background: var(--card); }
+.cc.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.cc.add { border-style: dashed; color: var(--muted); }
+#evform .f-row.col #cat-box { width: 100%; }
+.sp-btn { flex: 1; padding: 8px; }
+.sp-btn.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+#modal-body label.trow.pick { display: flex; margin: 0; font-size: inherit; color: var(--ink); }
+#modal-body .trow.pick input { width: 20px; margin: 0 2px; }
+#modal-body .seg-pick:has(.sp-btn) { display: flex; gap: 8px; }
+.wdate .tt-sum { position: static; display: flex; flex-direction: column; align-items: center; margin-top: 4px; font-size: 10px; line-height: 12px; }
+.wdate { min-width: 52px; } .wdate .tt-sum { white-space: nowrap; }

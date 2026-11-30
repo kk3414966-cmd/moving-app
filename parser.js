@@ -156,8 +156,13 @@ function takeBank(s) {
 
 const amountOf = s => +s.replace(/[,，]/g, '');
 
-// 舊 TimeTree 暗碼「9-5」= 9,500、「14-175」= 14,175
-export function legacyAmount(a, b) { return +a * 1000 + +b.padEnd(3, '0'); }
+// 舊 TimeTree 暗碼（「9-5」也可以寫成「9_5」）
+//  2025/1 以後：「9-5」= 9,500、「14-175」= 14,175
+//  2024 年以前還有加密：前面 ×500、後面是幾百元，「9-3」= 9×500＋300 = 4,800
+export function legacyAmount(a, b, date = '') {
+  if (date && date < '2025-01-01') return +a * 500 + +b * 100;
+  return +a * 1000 + +b.padEnd(3, '0');
+}
 
 /**
  * 解析一行輸入。回傳：
@@ -204,15 +209,15 @@ export function parseLine(input, opts = {}) {
 
   // 舊 TimeTree：前面寫人名代表別人跑的，例如「漢 4-0 03.南屯…」
   let by = '';
-  m = rest.match(/^([^\d\s$+-]{1,2})\s*(\d+-\d+(?!\d)\s.*)$/);
+  m = rest.match(/^([^\d\s$+-]{1,2})\s*(\d+[-_]\d+(?!\d)\s.*)$/);
   if (m) { by = m[1]; rest = m[2]; }
 
   // 開頭是金額
   let lead = null;
   m = rest.match(/^([-+$])\s*\$?\s*([\d,]+)\s*(.*)$/);
   if (m) { lead = { sign: m[1] === '-' ? -1 : 1, amount: amountOf(m[2]) }; rest = m[3].trim(); }
-  else if ((m = rest.match(/^(\d+)-(\d+)(?!\d)\s+(.*)$/))) { // 舊暗碼，都是工作收入
-    lead = { sign: 1, amount: legacyAmount(m[1], m[2]), legacy: true }; rest = m[3].trim();
+  else if ((m = rest.match(/^(\d+)[-_](\d+)(?!\d)\s+(.*)$/))) { // 舊暗碼，都是工作收入
+    lead = { sign: 1, amount: legacyAmount(m[1], m[2], date), legacy: true }; rest = m[3].trim();
   }
   // 金額寫在中間或後面：「家具$500+$600」「還款$20000」
   if (!lead && (m = rest.match(/^([^$]*?)\s*((?:\+?\s*\$\s*[\d,]+\s*)+)(.*)$/)) && !/-\s*$/.test(m[1])) {
@@ -223,6 +228,7 @@ export function parseLine(input, opts = {}) {
   // 工作：代號.起點終點樓層 客戶 聯絡（前面「2x」「2*」= 兩車；代號後面沒打點也可以，例如「03烏日5.0」）
   m = rest.match(/^(?:\d+\s*[×xX*＊]\s*)?(\d{1,4})\.(\S*)\s*(.*)$/) ||
     rest.match(/^(?:\d+\s*[×xX*＊]\s*)?(\d{1,4})([一-龥]+\d+\.\d+)\s*(.*)$/);
+  if (m && /^\d+(\.\d+)?\s*H/i.test(rest)) m = null; // 「5.5H 浩」是幫手的工作時數，不是工作
   if (m && (!lead || lead.sign > 0)) {
     const code = parseCode(m[1]);
     const route = parseRoute(m[2]);

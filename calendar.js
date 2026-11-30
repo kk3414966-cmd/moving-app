@@ -3,7 +3,7 @@
 //  週曆、搜尋、新增／編輯表單（標題、全天、開始、結束、重複、標籤、備註）
 import * as db from './store.js';
 import * as L from './ledger.js';
-import { parseLine, ymd } from './parser.js';
+import { parseLine, ymd, guessCategory } from './parser.js';
 
 let C; // 從 app.js 傳進來：openModal, closeModal, toast, render, editTx, state
 export const initCalendar = ctx => { C = ctx; };
@@ -33,13 +33,31 @@ const endTimeOf = e => e.endTime || (e.time ? plusHour(e.date, e.time).time : ''
 const defaultStart = date => date === today() ? `${pad(Math.min(new Date().getHours() + 1, 23))}:00` : '10:00';
 const timeText = e => e.allDay || !e.time ? '全天' : `${fmtTime(e.time)} - ${fmtTime(endTimeOf(e))}`;
 
-// 行事曆上要畫的東西：行程＋沒有連到工作的收支
+// 行事曆上要畫的東西，照上面的切換：
+//  行程（預設）＝所有行程，收支不一筆一筆列，每天底下一行合計
+//  工作＝只有搬家工作；收支＝只列收入、支出（不放行程）
+const SHOWS = [['plan', '行程'], ['work', '只看工作'], ['money', '只看收支']];
+const show = () => C.state.calShow || (() => { try { return localStorage.calShow; } catch { } })() || 'plan';
+const evItem = e => ({ kind: 'ev', id: e.id, rec: e, multi: (e.endDate && e.endDate > e.date) || false, bar: e.allDay || !e.time || (e.endDate && e.endDate > e.date) });
 function items() {
-  const evs = db.all('events').map(e => ({ kind: 'ev', id: e.id, rec: e, multi: (e.endDate && e.endDate > e.date) || false, bar: e.allDay || !e.time || (e.endDate && e.endDate > e.date) }));
-  const txs = db.all('transactions').filter(t => !t.eventId).map(t => ({ kind: 'tx', id: t.id, rec: { ...t, date: t.date }, multi: false, bar: false }));
-  return [...evs, ...txs];
+  const s = show();
+  if (s === 'money') return db.all('transactions').map(t => ({ kind: 'tx', id: t.id, rec: t, multi: false, bar: false }));
+  return db.all('events').filter(e => s !== 'work' || e.type === 'job').map(evItem);
 }
 const coversItem = (it, d) => it.kind === 'tx' ? it.rec.date === d : L.covers(it.rec, d);
+// 每天的收入、支出合計（收支模式不用，因為每一筆都列出來了）
+function daySums(from, to) {
+  const m = {};
+  for (const t of db.all('transactions')) {
+    if (t.date < from || t.date > to || (t.type !== 'income' && t.type !== 'expense')) continue;
+    const o = m[t.date] ||= { inc: 0, exp: 0 };
+    if (t.type === 'income') o.inc += +t.amount || 0; else o.exp += +t.amount || 0;
+  }
+  return m;
+}
+const short = n => n >= 10000 ? `${Math.round(n / 1000) / 10}萬` : Math.round(n).toLocaleString('zh-TW');
+const sumHtml = o => !o || (!o.inc && !o.exp) ? '' :
+  `<span class="tt-sum">${o.inc ? `<b class="g">+${short(o.inc)}</b>` : ''}${o.exp ? `<b class="r">−${short(o.exp)}</b>` : ''}</span>`;
 
 // ================= 月曆 =================
 let LANES = 4;
@@ -53,7 +71,8 @@ export function calView() {
   const first = ymd(new Date(y, m - 1, 1)), lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const start = addDays(first, -lead), weeks = Math.ceil((lead + new Date(y, m, 0).getDate()) / 7);
   db.ensureRange(start, addDays(start, weeks * 7 - 1)); // 翻到舊月份才去讀那幾個月
-  const all = items().filter(it => it.kind === 'tx' || true);
+  const all = items();
+  const sums = show() === 'money' ? {} : daySums(start, addDays(start, weeks * 7 - 1));
   let html = '';
   for (let w = 0; w < weeks; w++) {
     const days = [...Array(7)].map((_, i) => addDays(start, w * 7 + i));
@@ -98,7 +117,7 @@ export function calView() {
     const cells = days.map((d, i) => {
       const other = +d.slice(5, 7) !== m, dow = new Date(d + 'T00:00:00').getDay();
       const more = hidden[i] > 1 ? `<span class="tt-more">+${hidden[i]}</span>` : '';
-      return `<div class="tc ${other ? 'other' : ''} ${d === today() ? 'today' : ''} ${d === st.selDay ? 'sel' : ''} d${dow}" data-day="${d}"><span class="dn">${+d.slice(8)}</span>${more}</div>`;
+      return `<div class="tc ${other ? 'other' : ''} ${d === today() ? 'today' : ''} ${d === st.selDay ? 'sel' : ''} d${dow}" data-day="${d}"><span class="dn">${+d.slice(8)}</span>${more}${sumHtml(sums[d])}</div>`;
     }).join('');
     const segHtml = bars.map(sg => {
       const r = sg.it.rec, left = `calc(${sg.s} * 100% / 7 + 1px)`, width = `calc(${sg.e - sg.s + 1} * 100% / 7 - 2px)`, top = TOP + sg.lane * STEP;
@@ -119,7 +138,9 @@ export function calView() {
 const head = title => `<div class="cal-head"><h2>${title}</h2>
   <div class="cal-tools"><button data-c-search aria-label="搜尋">🔍</button><button data-c-today>今天</button>
   <button data-c-prev aria-label="上一個">‹</button><button data-c-next aria-label="下一個">›</button>
-  <span class="seg-toggle"><button data-c-mode="month" class="${C.state.calMode !== 'week' ? 'on' : ''}">月</button><button data-c-mode="week" class="${C.state.calMode === 'week' ? 'on' : ''}">週</button></span></div></div>`;
+  <span class="seg-toggle"><button data-c-mode="month" class="${C.state.calMode !== 'week' ? 'on' : ''}">月</button><button data-c-mode="week" class="${C.state.calMode === 'week' ? 'on' : ''}">週</button></span></div></div>
+  <div class="cal-show">${SHOWS.map(([k, t]) => `<button data-c-show="${k}" class="${show() === k ? 'on' : ''}">${t}</button>`).join('')}
+    ${show() === 'money' ? '' : '<span class="muted">每天右下：<b class="g">+收入</b> <b class="r">−支出</b></span>'}</div>`;
 const fab = () => `<button class="fab" data-c-new aria-label="新增行程">＋</button>`;
 
 // ================= 週曆 =================
@@ -128,11 +149,12 @@ function weekView() {
   const mon = addDays(base, -dow + (st.weekOff || 0) * 7), days = [...Array(7)].map((_, i) => addDays(mon, i));
   db.ensureRange(mon, days[6]);
   const all = items();
+  const sums = show() === 'money' ? {} : daySums(mon, days[6]);
   const rows = days.map(d => {
     const list = all.filter(it => coversItem(it, d)).sort((a, b) => (b.bar - a.bar) || (a.kind === 'tx') - (b.kind === 'tx') || (a.rec.time || '').localeCompare(b.rec.time || ''));
     const x = new Date(d + 'T00:00:00');
     return `<div class="wrow ${d === today() ? 'today' : ''}" data-day="${d}">
-      <div class="wdate d${x.getDay()}"><b>${x.getDate()}</b><small>${WEEK[x.getDay()]}</small></div>
+      <div class="wdate d${x.getDay()}"><b>${x.getDate()}</b><small>${WEEK[x.getDay()]}</small>${sumHtml(sums[d])}</div>
       <div class="wlist">${list.map(it => it.kind === 'tx'
         ? `<div class="wi" data-c-tx="${it.id}"><i style="background:${txColor(it.rec)}"></i><span class="wt">${fmtTime(it.rec.time)}</span><span style="color:${txColor(it.rec)}">${esc(txLabel(it.rec))}</span></div>`
         : `<div class="wi ${isLate(it.rec) ? 'late' : ''}" data-c-ev="${it.id}"><i style="background:${colorOf(it.rec)}"></i><span class="wt">${timeText(it.rec)}</span>${esc(evTitle(it.rec))}</div>`).join('') || '<span class="muted">　</span>'}</div></div>`;
@@ -142,20 +164,76 @@ function weekView() {
 }
 
 // ================= 當天清單 =================
-export function openDay(date) {
+// 分成三段：行程、收入、支出（＋繳卡費）。收支可以「多選」一次改分類、公私
+let pick = null; // 多選中：勾了哪些收支的 id
+const txInner = t => `<span class="tt-time">${fmtTime(t.time)}</span><span class="bar" style="background:${txColor(t)}"></span>
+  <span class="tt-title">${t.eventId ? '🚚 ' : ''}${esc(txLabel(t))}<small>${esc(t.category)}｜${esc(t.account || t.to || '')}${t.type === 'transfer' ? '' : t.biz === '公' ? '｜公帳' : '｜私帳'}</small></span>`;
+const txRow = t => pick
+  ? `<label class="trow pick"><input type="checkbox" data-c-pick="${t.id}" ${pick.has(t.id) ? 'checked' : ''}>${txInner(t)}</label>`
+  : `<div class="trow" data-c-tx="${t.id}">${txInner(t)}</div>`;
+export function openDay(date, keepPick) {
+  if (!keepPick) pick = null;
   C.state.selDay = date;
-  const all = items().filter(it => coversItem(it, date));
-  const evs = all.filter(it => it.kind === 'ev').sort((a, b) => (b.bar - a.bar) || (a.rec.time || '').localeCompare(b.rec.time || ''));
-  const txs = all.filter(it => it.kind === 'tx');
+  const evs = db.all('events').filter(e => L.covers(e, date)).map(evItem).sort((a, b) => (b.bar - a.bar) || (a.rec.time || '').localeCompare(b.rec.time || ''));
+  const txs = L.txsOn(date), tot = l => l.reduce((a, t) => a + (+t.amount || 0), 0);
+  const inc = txs.filter(t => t.type === 'income'), exp = txs.filter(t => t.type === 'expense'), trf = txs.filter(t => t.type === 'transfer');
   const info = L.dayInfo(date);
+  const sec = (title, list, right) => list.length ? `<h4 class="day-sec">${title}${right}</h4>${list.map(txRow).join('')}` : '';
   C.openModal(`<div class="sheet-head"><h3>${fmtDay(date)}</h3><button data-close>✕</button></div>
+    <h4 class="day-sec">行程</h4>
     ${evs.map(({ rec: e }) => `<div class="trow ${isLate(e) ? 'late' : ''}" data-c-ev="${e.id}">
       <span class="tt-time">${timeText(e).replace(' - ', '<br>')}</span><span class="bar" style="background:${colorOf(e)}"></span>
       <span class="tt-title">${esc(evTitle(e))}${e.type === 'job' ? `<small>${e.done ? '實收 ' + money(e.amount) : isLate(e) ? '還沒記收入' : '未完成'}</small>` : ''}</span></div>`).join('') || '<p class="muted center">沒有行程</p>'}
-    ${txs.map(({ rec: t }) => `<div class="trow" data-c-tx="${t.id}"><span class="tt-time">${fmtTime(t.time)}</span>
-      <span class="bar" style="background:${txColor(t)}"></span><span class="tt-title">${esc(txLabel(t))}<small>${esc(t.category)}｜${esc(t.account || t.to)}${t.biz === '公' ? '｜公' : ''}</small></span></div>`).join('')}
+    ${sec('收入', inc, ` <b class="g">+${money(tot(inc))}</b>`)}
+    ${sec('支出', exp, ` <b class="r">−${money(tot(exp))}</b>`)}
+    ${sec('繳卡費', trf, '')}
     ${info.workIncome || info.workCost ? `<p class="muted">工作收入 ${money(info.workIncome)}｜成本 ${money(info.workCost)}｜淨賺 <b>${money(info.net)}</b></p>` : ''}
-    <button class="primary wide" data-c-new="${date}">＋ 新增行程</button>`);
+    ${inc.length + exp.length < 2 ? '' : pick
+      ? `<div class="pick-bar"><span>已勾 <b id="pick-n">${pick.size}</b> 筆</span><button class="primary" data-c-bulk="day">一起改分類／公私</button><button data-c-pickon="off">取消</button></div>`
+      : '<button class="wide" data-c-pickon="on">☑ 勾選好幾筆收支，一起改</button>'}
+    <button class="primary wide" data-c-new="${date}">＋ 新增</button>`);
+}
+
+// ---- 分類按鈕：分「工作」「個人」兩組，常用的在前面 ----
+function catGrid(kind, cur, attr, extra = '') {
+  const g = L.categoryGroups(kind);
+  if (cur && ![...g.work, ...g.personal].some(c => c.name === cur)) g.personal.unshift({ name: cur });
+  const chips = l => l.map(c => `<button type="button" class="cc ${c.name === cur ? 'on' : ''}" ${attr(c.name)}>${esc(c.name)}</button>`).join('');
+  return `<div class="cat-grid"><small>工作</small><div class="chips">${chips(g.work)}</div>
+    <small>個人</small><div class="chips">${chips(g.personal)}${extra}</div></div>`;
+}
+
+// ---- 一次改好幾筆收支 ----
+let bulk = null; // { list, back, category, biz }
+function openBulk(ids, back) {
+  const list = ids.map(id => db.get('transactions', id)).filter(Boolean);
+  if (!list.length) return C.toast('先勾要改的收支');
+  bulk = { list, back, category: '', biz: '' };
+  drawBulk();
+}
+function drawBulk() {
+  const { list, category, biz } = bulk, kinds = [...new Set(list.map(t => t.type))];
+  const k = kinds.length === 1 && kinds[0] !== 'transfer' ? kinds[0] : null;
+  C.openModal(`<div class="sheet-head"><button data-c-bulkset="back">‹ 返回</button><b>一起改 ${list.length} 筆</b><button class="primary" data-c-bulkok>套用</button></div>
+    <p class="muted">${list.slice(0, 8).map(t => esc(txLabel(t))).join('、')}${list.length > 8 ? '…' : ''}</p>
+    ${k ? `<h4>分類 <small class="muted">沒選＝分類不變</small></h4>${catGrid(k, category, n => `data-c-bulkset="cat|${esc(n)}"`)}`
+      : '<p class="muted">收入和支出混在一起，只能改公私。</p>'}
+    <h4>公私 <small class="muted">沒選＝照分類自動算</small></h4>
+    <div class="seg-pick">${[['公', '公帳（工作）'], ['私', '私帳（自己）']].map(([v, t]) => `<button type="button" class="sp-btn ${biz === v ? 'on' : ''}" data-c-bulkset="biz|${v}">${t}</button>`).join('')}</div>`);
+}
+async function bulkClick(d) {
+  if (d.cBulkset === 'back') { const b = bulk.back; bulk = null; return b(); }
+  if (d.cBulkset) {
+    const [what, v] = d.cBulkset.split('|');
+    bulk[what === 'cat' ? 'category' : 'biz'] = bulk[what === 'cat' ? 'category' : 'biz'] === v ? '' : v;
+    return drawBulk();
+  }
+  // 套用
+  const { list, category, biz, back } = bulk;
+  if (!category && !biz) return C.toast('先選分類或公私');
+  await L.bulkEdit(list, { category, biz });
+  bulk = null; pick = null;
+  C.toast(`已改好 ${list.length} 筆`); C.render(); back();
 }
 
 // ================= 行程內容 =================
@@ -217,13 +295,13 @@ export function openForm(id, date, copyFrom, txId) {
     <div class="f-row ev"><span>重複</span><select name="repeat">${Object.entries(REPEAT).map(([v, t]) => `<option value="${v}" ${(e.repeat || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="f-row ev"><span>客源</span><select name="lead">${L.leadOptions(e.lead)}</select></div>
     <div class="f-row col ev"><span class="row-between">標籤<button type="button" class="link" data-c-labels>✎ 編輯標籤</button></span><div class="labels">${L.labels().map(l => `<label class="lb"><input type="radio" name="label" value="${l.id}" ${curLabel === l.id ? 'checked' : ''}><i style="background:${l.color}"></i>${esc(l.name || '　')}</label>`).join('')}</div></div>
-    <div class="f-row ei"><span>分類</span><select name="category"></select></div>
+    <div class="f-row col ei"><span>分類 <small class="muted" id="cat-guess"></small></span><input type="hidden" name="category"><div id="cat-box"></div></div>
     <div class="add-row hide" id="newcat"><input id="newcat-name" placeholder="新分類的名稱，例如：淘寶"><button type="button" class="primary" id="newcat-ok">加入</button></div>
-    ${tx0 ? `<div class="sync hide" id="sync">
-      <label class="check"><input type="checkbox" name="syncAll" checked> 名稱有「<input name="syncKey" class="inline" value="${esc((tx0.note || '').split(/[\s*]/)[0])}">」的消費全部一起改（<b id="sync-n">0</b> 筆）</label>
-      <label class="check"><input type="checkbox" name="syncRule" checked> 以後抓到這種消費，自動用這個分類</label></div>` : ''}
-    <div class="f-row mo"><span id="acc-l">付款</span><select name="account">${opt(accs, tx0 ? (tx0.type === 'transfer' ? tx0.to : tx0.account || '現金') : (L.isCard(db.settings().defaultAccount) ? db.settings().defaultAccount : '現金'))}</select></div>
     <div class="f-row ei"><span>公私</span><div class="seg-pick">${[['公', '公帳（工作）'], ['私', '私帳（自己）']].map(([v, t]) => `<label class="sp sp-biz"><input type="radio" name="biz" value="${v}" ${(tx0?.biz || '私') === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>
+    ${tx0 ? `<div class="sync hide" id="sync">
+      <label class="check"><input type="checkbox" name="syncAll" checked> 名稱有「<input name="syncKey" class="inline" value="${esc((tx0.note || '').split(/[\s*]/)[0])}">」的${tx0.type === 'income' ? '收入' : '消費'}還有 <b id="sync-n">0</b> 筆，一起改成「<b id="sync-to"></b>」</label>
+      <label class="check"><input type="checkbox" name="syncRule" checked> 以後抓到這種${tx0.type === 'income' ? '收入' : '消費'}，自動用這個分類和公私</label></div>` : ''}
+    <div class="f-row mo"><span id="acc-l">付款</span><select name="account">${opt(accs, tx0 ? (tx0.type === 'transfer' ? tx0.to : tx0.account || '現金') : (L.isCard(db.settings().defaultAccount) ? db.settings().defaultAccount : '現金'))}</select></div>
     <div class="f-row col"><span>備註</span><textarea name="note" rows="4" placeholder="備註">${esc(e.note || '')}</textarea></div>
     <p class="muted ev">工作完成：在標題最前面加上 $金額（例：$3000 03.西區北區0.3 nam 賴），按保存就會記收入。</p>
     ${id ? `<div class="row ev"><button type="button" data-c-dup="${id}">複製行程</button><button type="button" data-c-copy="${id}">複製文字</button></div>` : ''}
@@ -233,11 +311,30 @@ export function openForm(id, date, copyFrom, txId) {
   const kind = () => f.kind.value;
   // 分類跟著支出／收入換；切過去再切回來，原本選的分類還在
   const catByKind = tx0 ? { [tx0.type === 'income' ? 'income' : 'expense']: tx0.category } : {};
+  // 分類用按鈕選（分工作／個人，常用的在前面）；選了分類，公私自動跟著分類的設定
+  const kk = () => kind() === 'income' ? 'income' : 'expense';
   const fillCats = () => {
-    const k = kind() === 'income' ? 'income' : 'expense', def = k === 'income' ? '其他收入' : '其他支出', cur = catByKind[k] || def;
-    const names = L.categories().filter(c => (c.kind || 'expense') === k).map(c => c.name);
-    if (!names.includes(cur)) names.unshift(cur);
-    f.category.innerHTML = opt(names, cur) + '<option value="__new">＋ 新增分類…</option>';
+    const k = kk(), cur = catByKind[k] || (k === 'income' ? '其他收入' : '其他支出');
+    f.category.value = cur;
+    f.querySelector('#cat-box').innerHTML = catGrid(k, cur, n => `data-cat="${esc(n)}"`, '<button type="button" class="cc add" data-cat="__new">＋ 新增分類</button>');
+  };
+  let catTouched = !!tx0; // 修改舊的帳，或自己點過分類 → 不再自動猜
+  const setBiz = v => { const r = f.querySelector(`[name=biz][value="${v}"]`); if (r) r.checked = true; };
+  const pickCat = (name, auto) => {
+    if (name === '__new') { nc.classList.remove('hide'); ncName.focus(); return; }
+    catByKind[kk()] = name; fillCats();
+    f.querySelector('#cat-guess').textContent = auto ? `（照「${auto}」自動選的）` : '';
+    if (!bizTouched) setBiz(L.bizFor({ type: kk(), category: name, work: L.catOf(name)?.work }, f.date.value) || '私');
+    showSync();
+  };
+  // 打「買了什麼」時自動猜分類：先看記住的店名規則，再看分類的關鍵字
+  const guess = () => {
+    if (catTouched || !['expense', 'income'].includes(kind())) return;
+    const text = f.title.value.trim(); if (!text) return;
+    const r = L.ruleOf(text);
+    if (r && L.catOf(r.category)) { pickCat(r.category, text); if (r.biz && !bizTouched) setBiz(r.biz); return; }
+    const c = guessCategory(text, kk(), L.categories());
+    if (c && !/^其他/.test(c.name) && c.name !== f.category.value) pickCat(c.name, c.keywords.find(w => w && text.toLowerCase().includes(w.toLowerCase())) || text);
   };
   const sync = () => {
     const k = kind(), isEv = k === 'event';
@@ -250,11 +347,11 @@ export function openForm(id, date, copyFrom, txId) {
     f.querySelector('#acc-l').textContent = k === 'transfer' ? '繳哪張卡' : '付款';
     f.title.placeholder = isEv ? '行程標題（必填）' : k === 'transfer' ? '例：繳台新' : '買了什麼（例：零食、加油）';
   };
-  fillCats();
   f.querySelectorAll('.tp').forEach(drawTp);
   sync();
   const growTitle = () => { f.title.style.height = 'auto'; f.title.style.height = Math.min(f.title.scrollHeight, 140) + 'px'; };
   f.title.addEventListener('input', growTitle); growTitle();
+  f.title.addEventListener('input', () => guess());
   const dt = (d, t) => `${d}T${t || '00:00'}`;
   const setEnd = o => { f.endDate.value = o.date; setTp(f.querySelector('[data-tp=endTime]'), o.time); };
   const fixEnd = () => { // 開始改了：沒特別設定結束就跟著＝開始後一小時；結束比開始早也一律改回開始後一小時
@@ -264,27 +361,37 @@ export function openForm(id, date, copyFrom, txId) {
   // 改分類：可以新增分類，也可以把同一家店的消費全部一起改
   const syncBox = f.querySelector('#sync');
   const others = () => L.sameMerchant(f.syncKey.value.trim(), kind()).filter(t => t.id !== txId);
-  const showSync = () => { if (!syncBox) return; syncBox.classList.toggle('hide', f.category.value === tx0.category); f.querySelector('#sync-n').textContent = others().length; };
+  // 分類或公私有改，就問要不要把同一家店的一起改（只改公私也會問）
+  const changed = () => tx0 && (f.category.value !== tx0.category || f.biz.value !== (tx0.biz || '私'));
+  const showSync = () => {
+    if (!syncBox) return;
+    syncBox.classList.toggle('hide', !changed() || kind() !== tx0.type);
+    f.querySelector('#sync-n').textContent = others().length;
+    f.querySelector('#sync-to').textContent = `${f.category.value}・${f.biz.value === '公' ? '公帳' : '私帳'}`;
+  };
   const nc = f.querySelector('#newcat'), ncName = f.querySelector('#newcat-name');
-  let lastCat = f.category.value;
+  fillCats();
   const addNew = async () => {
     const name = ncName.value.trim();
     if (!name) return C.toast('先打分類名稱');
-    if (!L.catOf(name)) await db.add('categories', { name, kind: kind() === 'income' ? 'income' : 'expense', work: false, bizMode: '私', keywords: [], order: L.categories().length });
-    if (![...f.category.options].some(o => o.value === name)) f.category.insertAdjacentHTML('afterbegin', `<option>${esc(name)}</option>`);
-    f.category.value = lastCat = catByKind[kind() === 'income' ? 'income' : 'expense'] = name; nc.classList.add('hide'); ncName.value = ''; showSync();
+    if (!L.catOf(name)) await db.add('categories', { name, kind: kk(), work: false, bizMode: '私', keywords: [], order: L.categories().length });
+    nc.classList.add('hide'); ncName.value = ''; catTouched = true; pickCat(name);
   };
   f.querySelector('#newcat-ok').onclick = addNew;
   ncName.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); addNew(); } });
   f.syncKey?.addEventListener('input', showSync);
+  f.querySelector('#cat-box').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-cat]'); if (!b) return;
+    catTouched = true; pickCat(b.dataset.cat);
+  });
   f.addEventListener('change', ev => {
     const n = ev.target.name;
-    if (n === 'kind') { fillCats(); lastCat = f.category.value; sync(); }
-    else if (n === 'category') {
-      if (f.category.value === '__new') { nc.classList.remove('hide'); ncName.focus(); f.category.value = lastCat; return; }
-      lastCat = catByKind[kind() === 'income' ? 'income' : 'expense'] = f.category.value; showSync();
+    if (n === 'kind') {
+      fillCats(); sync();
+      if (!bizTouched && ['expense', 'income'].includes(kind())) setBiz(L.bizFor({ type: kk(), category: f.category.value, work: L.catOf(f.category.value)?.work }, f.date.value) || '私');
+      guess(); showSync();
     }
-    else if (n === 'biz') bizTouched = true;
+    else if (n === 'biz') { bizTouched = true; showSync(); }
     else if (n === 'allDay') { sync(); fixEnd(); }
     else if (n === 'date' || n === 'time') { if (n === 'time') timeTouched = true; fixEnd(); }
     else if (n === 'endDate' || n === 'endTime') {
@@ -311,12 +418,16 @@ export function openForm(id, date, copyFrom, txId) {
     let msg = '已保存';
     if (d.kind === 'transfer') Object.assign(tx, { to: d.account, from: '銀行戶頭', category: '繳卡費', account: '', biz: '' });
     else {
+      // 公私：畫面上選的（選分類時已經照分類自動帶好，自己按過就用自己按的）
       Object.assign(tx, { category: d.category, account: d.account, biz: d.biz });
-      if (!bizTouched && (!tx0 || d.category !== tx0.category)) tx.biz = L.bizFor(tx, tx.date) || d.biz; // 公私照分類算
-      if (tx0 && d.category !== tx0.category && d.syncKey?.trim()) {
+      if (changed() && d.kind === tx0.type && d.syncKey?.trim()) {
         const key = d.syncKey.trim();
-        if (d.syncAll) { const list = others(); await L.recategorize(list, d.category); msg = `已把 ${list.length + 1} 筆一起改成「${d.category}」`; }
-        if (d.syncRule) await db.saveSettings({ merchantRules: { ...L.merchantRules(), [key]: d.category } });
+        if (d.syncAll) {
+          const list = others();
+          await L.bulkEdit(list, { category: d.category, biz: d.biz });
+          msg = `已把 ${list.length + 1} 筆一起改成「${d.category}・${d.biz === '公' ? '公帳' : '私帳'}」`;
+        }
+        if (d.syncRule) await db.saveSettings({ merchantRules: { ...L.merchantRules(), [key]: { category: d.category, biz: d.biz } } });
       }
     }
     if (tx0) await db.update('transactions', txId, tx);
@@ -345,7 +456,20 @@ export function openForm(id, date, copyFrom, txId) {
       Object.assign(rec, { type: 'job', codeRaw: j.codeRaw, truck: j.truck, services: j.services, route: j.route, from: j.from, to: j.to, fromFloor: j.fromFloor, toFloor: j.toFloor, client: j.client, contact: j.contact });
       if (j.done) Object.assign(rec, { done: true, amount: j.amount });
     } else rec.type = 'event';
-    const evId = id ? (await db.update('events', id, rec)).id : (await db.add('events', { done: false, amount: 0, ...rec, source: '手動' })).id;
+    // 不是工作、標題有金額（-$1000 幫手、+$2000 紅包、$800 希塔）：今天和以前的直接存成收支，不放在行程
+    // （未來的還是放行程，官網才會擋那個時段）
+    if (rec.type !== 'job' && p?.txs?.length && rec.date <= today() && !rec.repeat) {
+      for (const t of p.txs) {
+        const { matchJob, ...tx } = t;
+        const row = { ...tx, date: rec.date, time: rec.time || '', source: '手動', raw: flat, account: tx.account || '現金', memo: rec.note || '' };
+        row.biz = L.bizFor(row, rec.date);
+        await db.add('transactions', row);
+      }
+      if (id) { for (const x of db.all('transactions').filter(x => x.eventId === id)) await db.remove('transactions', x.id); await db.remove('events', id); }
+      if (tx0) await db.remove('transactions', txId);
+      C.toast('這是收支，已存到收入／支出（不放在行程）'); C.state.selDay = rec.date; C.closeModal(); C.render(); return;
+    }
+    const evId =id ? (await db.update('events', id, rec)).id : (await db.add('events', { done: false, amount: 0, ...rec, source: '手動' })).id;
     if (tx0) await db.remove('transactions', txId); // 原本是記帳，改成行程
     // 標題有金額（$3000、-$500 幫手…）→ 統計跟著改：這個行程底下的收支重新產生
     const linked = db.all('transactions').filter(x => x.eventId === evId);
@@ -404,26 +528,37 @@ export function openLabelEditor(back) {
 }
 
 // ================= 搜尋 =================
-function openSearch() {
-  C.openModal(`<div class="sheet-head"><h3>搜尋行程</h3><button data-close>✕</button></div>
-    <input id="c-q" placeholder="輸入客人名字、地點、關鍵字" autocomplete="off"><div id="c-res"></div>`);
+// 行程和收支都找得到；找到的收支可以「全部一起改」分類、公私（例：打 FACEBK → 一次改成廣告費／公帳）
+let searchQ = '', searchTx = [];
+function openSearch(q0 = '') {
+  C.openModal(`<div class="sheet-head"><h3>搜尋</h3><button data-close>✕</button></div>
+    <input id="c-q" placeholder="客人名字、地點、店名（例：FACEBK）" autocomplete="off" value="${esc(q0)}"><div id="c-res"></div>`);
   const q = document.querySelector('#c-q'), res = document.querySelector('#c-res');
   q.focus();
   q.oninput = () => {
     const k = q.value.trim().toLowerCase();
+    searchQ = q.value.trim(); searchTx = [];
     if (!k) { res.innerHTML = ''; return; }
     const hit = db.all('events').filter(e => `${e.title} ${e.note || ''}`.toLowerCase().includes(k)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60);
-    res.innerHTML = (hit.map(e => `<div class="trow" data-c-ev="${e.id}"><span class="tt-time">${e.date.slice(2).replace(/-/g, '/')}</span><span class="bar" style="background:${colorOf(e)}"></span><span class="tt-title">${esc(evTitle(e))}</span></div>`).join('') || '<p class="muted center">找不到</p>')
-      // 平常只有最近 3 個月的行程在手機裡，要找更早的按這個（全部讀一次，同一次打開只讀一次）
+    const txs = db.all('transactions').filter(t => !t.eventId && `${t.note || ''} ${t.category || ''} ${t.memo || ''}`.toLowerCase().includes(k)).sort((a, b) => b.date.localeCompare(a.date));
+    searchTx = txs.map(t => t.id);
+    const d2 = d => d.slice(2).replace(/-/g, '/');
+    res.innerHTML = (hit.length ? `<h4 class="day-sec">行程 <small class="muted">${hit.length} 筆</small></h4>` : '')
+      + hit.map(e => `<div class="trow" data-c-ev="${e.id}"><span class="tt-time">${d2(e.date)}</span><span class="bar" style="background:${colorOf(e)}"></span><span class="tt-title">${esc(evTitle(e))}</span></div>`).join('')
+      + (txs.length ? `<h4 class="day-sec">收支 <small class="muted">${txs.length} 筆</small><button class="primary sm" data-c-bulk="search">全部一起改</button></h4>` : '')
+      + txs.slice(0, 80).map(t => `<div class="trow" data-c-tx="${t.id}">${txInner(t).replace(/^<span class="tt-time">[^<]*<\/span>/, `<span class="tt-time">${d2(t.date)}</span>`)}</div>`).join('')
+      + (hit.length || txs.length ? '' : '<p class="muted center">找不到</p>')
+      // 平常只有最近 3 個月在手機裡，要找更早的按這個（全部讀一次，同一次打開只讀一次）
       + (db.isAllLoaded('events') ? '' : '<button class="wide" id="c-more">也找 3 個月以前的行程</button>');
     const more = document.querySelector('#c-more');
     if (more) more.onclick = async () => { more.disabled = true; more.textContent = '讀取中…'; await db.ensureAll('events'); q.oninput(); };
   };
+  if (q0) q.oninput();
 }
 
 // ================= 點擊 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv]');
+  const t = ev.target.closest('[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv],[data-c-show],[data-c-pick],[data-c-pickon],[data-c-bulk],[data-c-bulkset],[data-c-bulkok]');
   if (!t) return;
   ev.stopPropagation();
   const d = t.dataset, st = C.state;
@@ -434,6 +569,11 @@ document.addEventListener('click', async ev => {
     C.render(); return;
   }
   if (d.cMv) return applyDrop(d.cMv);
+  if (d.cPick) { if (t.checked) pick?.add(d.cPick); else pick?.delete(d.cPick); const n = document.querySelector('#pick-n'); if (n) n.textContent = pick?.size || 0; return; }
+  if (d.cPickon) { pick = d.cPickon === 'on' ? new Set() : null; return openDay(st.selDay, true); }
+  if (d.cBulk === 'day') { const day = st.selDay; return openBulk([...(pick || [])], () => openDay(day)); }
+  if (d.cBulk === 'search') { const q = searchQ; return openBulk(searchTx, () => openSearch(q)); }
+  if (d.cBulkset !== undefined || d.cBulkok !== undefined) return bulkClick(d);
   if (d.cLabels !== undefined) {
     // 從新增／編輯表單進來：存完標籤回到表單，已經填的內容保留
     const f = document.querySelector('#evform');
@@ -463,6 +603,7 @@ document.addEventListener('click', async ev => {
   }
   else if (d.cDone) markDone(d.cDone);
   else if (d.cMode) { st.calMode = d.cMode; st.weekOff = 0; C.render(); }
+  else if (d.cShow) { st.calShow = d.cShow; try { localStorage.calShow = d.cShow; } catch { } C.render(); }
   else if (d.cToday !== undefined) { st.calYm = today().slice(0, 7); st.selDay = today(); st.weekOff = 0; C.render(); }
   else if (d.cSearch !== undefined) openSearch();
   else if (d.cWeek) { st.weekOff = (st.weekOff || 0) + +d.cWeek; C.render(); }
