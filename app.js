@@ -1,5 +1,5 @@
 import * as db from './store.js';
-import { parseLine, summarize, ymd, BANKS, DEFAULT_CODES } from './parser.js';
+import { parseLine, summarize, ymd, BANKS, ACTIVE_BANKS, DEFAULT_CODES } from './parser.js';
 import * as L from './ledger.js';
 import { aiReady, askClaude, itemsToParsed } from './ai.js';
 import * as F from './files.js';
@@ -63,7 +63,7 @@ function chatPanel() {
 
 function chatView() {
   const ym = today().slice(0, 7), bills = L.cardBills(ym), d = +today().slice(8);
-  const unpaid = BANKS.filter(b => bills.bills[b] > 0 && bills.paidBy[b] < bills.bills[b]);
+  const unpaid = ACTIVE_BANKS.filter(b => bills.bills[b] > 0 && bills.paidBy[b] < bills.bills[b]);
   const open = L.monthStats(ym).openJobs.length + L.monthStats(ymAdd(ym, -1)).openJobs.length;
   const banners = [];
   if (d <= 10 && unpaid.length) banners.push(`<div class="banner" data-go="stats">💳 本月要繳卡費 ${money(bills.total)}（${unpaid.map(b => `${b} ${money(bills.bills[b])}`).join('、')}）</div>`);
@@ -238,14 +238,14 @@ function statsView() {
       </table>
       <p class="muted">滑鼠移到每一行上（手機點一下）可以看細項。</p></section>
     <section><h3>個人花費 <small class="muted">滑鼠移上去（手機點一下）看細項</small></h3>${donut(s.personalBy, byCat)}
-      <h4>付款方式</h4><table>${['現金', ...BANKS].map(a => `<tr class="has-tip"><td>${a}<span class="hint">ⓘ</span>${tip(byAcc[a] || [])}</td><td>${money(s.byAccount[a] || 0)}</td></tr>`).join('')}</table></section>
+      <h4>付款方式</h4><table>${['現金', ...BANKS.filter(b => ACTIVE_BANKS.includes(b) || s.byAccount[b])].map(a => `<tr class="has-tip"><td>${a}<span class="hint">ⓘ</span>${tip(byAcc[a] || [])}</td><td>${money(s.byAccount[a] || 0)}</td></tr>`).join('')}</table></section>
     <section><h3>明細 <small class="muted">點一下看那天的行事曆</small></h3><table>${detailRows(pers)}</table></section>
     <section><h4>近 6 個月個人花費</h4>${bars(trend.map(t => ({ l: +t.m.slice(5) + '月', v: t.s.personal })))}</section>`;
   }
 
   return `${head}
   <section><h3>本月要繳的卡費</h3><p class="muted">照銀行帳單上的「本期應繳」；還沒抓到帳單的標「估計」（用上個月刷的錢估）。</p>
-    <table><tr><th>卡</th><th>應繳</th><th>截止日</th><th></th></tr>${BANKS.map(b => `<tr><td>${b}</td><td>${money(bills.bills[b])}${bills.estimated[b] ? '<small>估計</small>' : ''}</td>
+    <table><tr><th>卡</th><th>應繳</th><th>截止日</th><th></th></tr>${BANKS.filter(b => ACTIVE_BANKS.includes(b) || bills.bills[b] || bills.paidBy[b]).map(b => `<tr><td>${b}</td><td>${money(bills.bills[b])}${bills.estimated[b] ? '<small>估計</small>' : ''}</td>
       <td>${bills.dueDate[b] ? md(bills.dueDate[b]) : ''}</td><td>${bills.paidBy[b] ? '已繳 ' + money(bills.paidBy[b]) : ''}</td></tr>`).join('')}
       <tr class="total"><td>合計</td><td>${money(bills.total)}</td><td></td><td></td></tr></table>
     <p class="muted">繳完在對話框打「繳台新 12000」，會記成轉帳，不會重複算成花費。</p></section>
@@ -315,7 +315,7 @@ function settingsView() {
   <section><h4>匯入</h4>
     <label>TimeTree 舊資料（JSON 或 CSV：日期、標題、備註）<input type="file" accept=".json,.csv" id="tt-file"></label>
     <label>網銀下載的帳單（CSV／Excel／PDF）
-      <select id="bill-bank">${BANKS.map(b => `<option>${b}</option>`).join('')}</select><input type="file" accept=".csv,.xls,.xlsx,.pdf" id="bill-file"></label>
+      <select id="bill-bank">${ACTIVE_BANKS.map(b => `<option>${b}</option>`).join('')}</select><input type="file" accept=".csv,.xls,.xlsx,.pdf" id="bill-file"></label>
   </section>
   </details>
   <details class="set-grp"><summary><b>✉️ Gmail 自動記帳</b><small>讀取刷卡通知、PDF 密碼</small></summary>
@@ -325,8 +325,8 @@ function settingsView() {
       <button data-act="gmail-reset">清除後全部重新抓（最近 90 天）</button>
       <button data-act="gmail-history">抓以前的帳單（90 天以前，全部）</button></div>
     <p class="muted">信用卡電子帳單 PDF 的密碼（多半是身分證字號），只存在你自己的資料裡：</p>
-    ${BANKS.map(b => `<label>${b}<input type="password" data-pw="${b}" value="${esc(st.pdfPasswords?.[b] || '')}" autocomplete="off"></label>`).join('')}
-    <label>寄件者 Email（選填，讓搜尋更準）${accs.filter(a => a.kind === '信用卡').map(a => `<input data-sender="${a.id}" placeholder="${a.name} 的寄件者，例如 service@xxx.com.tw" value="${esc(a.sender || '')}">`).join('')}</label>
+    ${ACTIVE_BANKS.map(b => `<label>${b}<input type="password" data-pw="${b}" value="${esc(st.pdfPasswords?.[b] || '')}" autocomplete="off"></label>`).join('')}
+    <label>寄件者 Email（選填，讓搜尋更準）${accs.filter(a => a.kind === '信用卡' && ACTIVE_BANKS.includes(a.name)).map(a => `<input data-sender="${a.id}" placeholder="${a.name} 的寄件者，例如 service@xxx.com.tw" value="${esc(a.sender || '')}">`).join('')}</label>
     <button data-act="save-gmail">儲存密碼與寄件者</button>
   </section>
   </details>

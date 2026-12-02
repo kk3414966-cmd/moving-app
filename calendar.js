@@ -3,7 +3,7 @@
 //  週曆、搜尋、新增／編輯表單（標題、全天、開始、結束、重複、標籤、備註）
 import * as db from './store.js';
 import * as L from './ledger.js';
-import { parseLine, ymd, guessCategory } from './parser.js';
+import { parseLine, ymd, guessCategory, ACTIVE_BANKS } from './parser.js';
 
 let C; // 從 app.js 傳進來：openModal, closeModal, toast, render, editTx, state
 export const initCalendar = ctx => { C = ctx; };
@@ -278,7 +278,8 @@ export function openForm(id, date, copyFrom, txId) {
   // 結束：有設定就用設定的，沒設定就是開始往後一小時
   const endO = e.time && e.endTime ? { date: e.endDate || e.date, time: e.endTime } : plusHour(e.date, startT);
   let endTouched = !!(e.time && e.endTime), timeTouched = !tx0 || !!tx0.time, bizTouched = false;
-  const accs = db.all('accounts').map(a => a.name);
+  // 淘汰的卡（玉山）不放進選單，除非這筆本來就是那張卡
+  const accs = db.all('accounts').map(a => a.name).filter(n => !L.isCard(n) || ACTIVE_BANKS.includes(n) || n === tx0?.account || n === tx0?.to);
   const opt = (list, v) => list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
   const job = tx0?.eventId && db.get('events', tx0.eventId);
   const editing = id || txId;

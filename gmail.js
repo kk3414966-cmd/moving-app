@@ -3,7 +3,7 @@ import { googleClientId } from './config.js';
 import * as db from './store.js';
 import { askClaude } from './ai.js';
 import { pdfToText } from './files.js';
-import { BANKS } from './parser.js';
+import { BANKS, ACTIVE_BANKS } from './parser.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -111,7 +111,7 @@ export async function fetchCardTransactions(days = 40, onProgress = () => {}, hi
   const done = new Set(db.all('transactions').map(t => t.externalId).filter(Boolean).map(x => x.split('#')[0]));
   const pw = db.settings().pdfPasswords || {};
   const jobs = [];
-  for (const bank of BANKS) {
+  for (const bank of ACTIVE_BANKS) {
     // 使用者填的寄件者：去掉 < > 空白，已經在預設清單裡的就不重複加
     const extra = (accounts.find(a => a.name === bank)?.sender || '').replace(/[<>\s]/g, '').split(/[,，;；]/)
       .filter(s => s.includes('@') && !DEFAULT_QUERY[bank].includes(s));

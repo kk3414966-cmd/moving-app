@@ -2,6 +2,8 @@
 // 解析不了的自然語句交給 Claude（見 ai.js）。
 
 export const BANKS = ['台新', '匯豐', '聯邦', '玉山'];
+// 還在用的卡（玉山 2026/12 淘汰：不再抓信、不顯示；以前的帳照樣保留）
+export const ACTIVE_BANKS = ['台新', '匯豐', '聯邦'];
 
 export const DEFAULT_CODES = {
   '0': '出 3.5 噸車',
