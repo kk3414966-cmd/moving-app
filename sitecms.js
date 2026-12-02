@@ -1,4 +1,4 @@
-// 官網後台：封面照、搬家實錄（影片、案例）、Google 評論、二手家具
+// 官網後台：封面照、關於我們、搬家實錄（影片、案例）、Google 評論、二手家具
 // 內容和照片透過 Cloudflare Worker 存到 GitHub（business-sites 倉庫），不佔 Firebase 額度。
 import * as db from './store.js';
 import { siteWorkerUrl, siteFilesBase } from './config.js';
@@ -14,6 +14,13 @@ const SECTIONS = {
     fields: [['title', '名稱', '三人座布沙發'], ['price', '價格', '2500', 'number'], ['text', '說明', '九成新，台中可自取。']], sold: true },
 };
 
+// 「關於我們」分頁的預設內容（後台沒填時官網就顯示這些）
+const ABOUT_DEFAULT = {
+  photo: 'images/me.jpg',
+  hi: '嗨，我是搬家專車的老闆。',
+  text: '從你傳 LINE 估價開始，到搬進新家擺好定位，都是我親自到場。東西怎麼包、怎麼搬，我會先跟你說清楚；價格也先講好，現場不亂加價。',
+  points: ['3.5 噸升降尾門貨車，冰箱、大型家具不用硬扛', 'Google 5.0★、300+ 則客人評論', '24 小時都可以 LINE 我'],
+};
 const feedUrl = 'https://moving-fbfeed.kk3414966.workers.dev';
 let C = null;      // 目前編輯中的內容
 let api = null;    // { openModal, closeModal, toast, modalHead }
@@ -27,6 +34,7 @@ export async function openSiteCms(helpers) {
     if (!j.ok) throw new Error(j.error || r.status);
     C = j.content || { hero: '', videos: [], cases: [], reviews: [], used: [] };
     for (const k of Object.keys(SECTIONS)) C[k] = C[k] || [];
+    C.about = Object.assign({}, ABOUT_DEFAULT, C.about || {});
     render();
   } catch (e) {
     api.openModal(`${api.modalHead('官網內容')}<p>讀不到官網內容（${esc(e.message)}）。確認有網路，或請 Claude 檢查 Cloudflare 設定。</p><div class="row"><button data-close>關閉</button></div>`);
@@ -45,6 +53,15 @@ function render() {
     <section class="cms-sec"><h4>封面照</h4><p class="muted">首頁最上面那張大照片。建議用橫的照片。</p>
       <div class="cms-hero">${C.hero ? `<img src="${esc(imgUrl(C.hero))}" alt="">` : '<span class="muted">目前用預設的照片</span>'}</div>
       <label class="cms-pick">選照片<input type="file" accept="image/*" data-cms-img="hero"></label></section>
+    <section class="cms-sec cms-about"><h4>關於我們</h4><p class="muted">官網「關於我們」分頁。照片建議用直的、臉清楚的半身照。</p>
+      <div class="cms-about-pic">${C.about.photo ? `<img src="${esc(imgUrl(C.about.photo))}" alt="">` : '<span class="muted">沒有照片</span>'}
+        <label class="cms-pick">換照片<input type="file" accept="image/*" data-cms-img="about"></label></div>
+      <div class="cms-fields">
+        <label>開頭招呼（粗體大字）<input data-about="hi" value="${esc(C.about.hi)}" placeholder="${esc(ABOUT_DEFAULT.hi)}" maxlength="40"></label>
+        <label>自我介紹（可以分段，按 Enter 換段）<textarea rows="5" data-about="text" placeholder="${esc(ABOUT_DEFAULT.text)}">${esc(C.about.text)}</textarea></label>
+        <label>打勾的重點（一行一點，最多 6 點）<textarea rows="4" data-about="points" placeholder="${esc(ABOUT_DEFAULT.points.join('\n'))}">${esc((C.about.points || []).join('\n'))}</textarea></label>
+        <button type="button" data-about-reset>恢復成預設內容</button>
+      </div></section>
     <section class="cms-sec"><h4>搬家實錄・貼文分類</h4><p class="muted">官網會自動猜每則粉專貼文的分類。猜錯的在這裡改，選「自動」就回到官網自己判斷。</p>
       <div id="cms-cats" class="muted">讀取粉專貼文中…</div></section>
     ${Object.keys(SECTIONS).map(sec).join('')}
@@ -73,6 +90,11 @@ function bind() {
   body.oninput = body.onchange = e => {
     const el = e.target, box = el.closest('.cms-item');
     if (el.dataset.cmsImg) { if (e.type === 'change') pickImage(el); return; }
+    if (el.dataset.about) {
+      const f = el.dataset.about;
+      C.about[f] = f === 'points' ? el.value.split('\n').map(t => t.trim()).filter(Boolean).slice(0, 6) : el.value;
+      return;
+    }
     if (!box || !el.dataset.f) return;
     const it = C[box.dataset.key][+box.dataset.i];
     it[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (+el.value || 0) : el.value;
@@ -88,6 +110,10 @@ function bind() {
     if (box && t.hasAttribute('data-cms-up')) {
       const list = C[box.dataset.key], i = +box.dataset.i;
       [list[i - 1], list[i]] = [list[i], list[i - 1]]; render(); return;
+    }
+    if (t.hasAttribute('data-about-reset')) {
+      if (!t.dataset.sure) { t.dataset.sure = '1'; t.textContent = '確定恢復？照片和文字都會換回預設'; return; }
+      C.about = Object.assign({}, ABOUT_DEFAULT); render(); api.toast('已恢復預設，記得按「儲存到官網」'); return;
     }
     if (t.hasAttribute('data-cms-save')) save(t);
   };
@@ -156,9 +182,10 @@ async function pickImage(input) {
   const target = input.dataset.cmsImg;
   const label = input.closest('.cms-pick'); if (label) label.firstChild.textContent = '上傳中…';
   try {
-    const data = await shrink(file, target === 'hero' ? 1600 : 1200);
+    const data = await shrink(file, target === 'hero' ? 1600 : target === 'about' ? 900 : 1200);
     const r = await post('/content/upload', { data });
     if (target === 'hero') C.hero = r.path;
+    else if (target === 'about') C.about.photo = r.path;
     else { const [key, i] = target.split(':'); C[key][+i].img = r.path; }
     render();
     api.toast('照片上傳好了，記得按「儲存到官網」');
@@ -199,6 +226,9 @@ async function post(path, payload) {
 async function save(btn) {
   // 沒填東西的空白項目不存
   const clean = { hero: C.hero || '', videos: C.videos || [], cases: C.cases || [] };
+  const A = C.about || ABOUT_DEFAULT;
+  clean.about = { photo: A.photo || ABOUT_DEFAULT.photo, hi: (A.hi || '').trim() || ABOUT_DEFAULT.hi,
+    text: (A.text || '').trim() || ABOUT_DEFAULT.text, points: (A.points || []).filter(Boolean).slice(0, 6) };
   for (const k of Object.keys(SECTIONS)) clean[k] = C[k].filter(it => Object.entries(it).some(([f, v]) => f !== 'sold' && v));
   btn.disabled = true; btn.textContent = '儲存中…';
   try {
