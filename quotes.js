@@ -5,7 +5,7 @@ var CUR = 15000;
 var NOTICE = [
  '現場物品數量、樓層、電梯、搬運距離和報價不同時，我們會先跟您說明，您同意後才調整；沒有同意不會加價。',
  '日期與時間確認後，我們會保留這個時段。',
- '訂金為總金額的 10%，確認後支付；其餘在完工後以現金或轉帳付清。',
+ '訂金金額以報價單為準，確認後支付；其餘在完工後以現金或轉帳付清。',
  '搬家日三天前取消，訂金全額退還；三天內取消，會扣除已安排的人力費用（金額會先跟您說明）。',
  '搬運中如有物品損壞，我們會當場跟您確認、說明並協商處理。',
  '易碎、貴重物品請自行收好或事先告知。',
@@ -140,10 +140,22 @@ function calcItems(d){
  });
  return out;
 }
+// 訂金約 10%，並讓尾款盡量是整數（現場收現金不用找零）：
+// 先試尾款＝最接近 90% 的整千；若訂金會低於 5% 或高於 15%（小單），改試整 500；
+// 還是不行，訂金改成 10% 捨去到整百。最後訂金最低 $500（總價不足 500 時就是總價）。
+function depFor(total){ var d=depRaw(total); return Math.min(total,Math.max(500,d)); } // 訂金最低 500（老闆 12/10）
+function depRaw(total){
+ var raw=Math.round(total*0.1), steps=[1000,500];
+ for(var i=0;i<steps.length;i++){
+  var tail=Math.round(total*0.9/steps[i])*steps[i], dep=total-tail;
+  if(tail>0 && dep>=total*0.05 && dep<=total*0.15) return dep;
+ }
+ var d100=Math.floor(raw/100)*100; return d100>0?d100:raw;
+}
 function totals(d){
  var items=calcItems(d), sub=0, subHi=0; items.forEach(function(i){sub+=i.amt; subHi+=(i.amtHi>i.amt?i.amtHi:i.amt)});
  var disc=Math.min(d.disc,sub), total=sub-disc, totalHi=subHi-disc;
- return {items:items,sub:sub,subHi:subHi>sub?subHi:0,disc:disc,total:total,totalHi:totalHi>total?totalHi:0,dep:Math.round(total*0.1)};
+ return {items:items,sub:sub,subHi:subHi>sub?subHi:0,disc:disc,total:total,totalHi:totalHi>total?totalHi:0,dep:depFor(total)};
 }
 function boxesFor(d){
  var out=[];
@@ -258,7 +270,7 @@ function renderApp(){
   +'<div class="sp"><span class="muted">小計（自動加總）</span><b id="sSub">'+fr(t.sub,t.subHi)+'</b></div>'
   +'<div class="sp"><label for="f_disc" style="color:#B45309;font-weight:700;font-size:14px">折扣金額（沒有就留空）</label><input id="f_disc" inputmode="numeric" placeholder="0" value="'+(d.disc||'')+'" style="width:120px;text-align:right"></div>'
   +'<div class="sp"><span class="muted">客人看到的總價</span><span class="big" id="sTot" style="font-size:'+(t.totalHi?'22':'30')+'px">'+fr(t.total,t.totalHi)+'</span></div>'
-  +'<div class="sp"><span class="muted">訂金（總金額 10%，自動；寫區間時以最低價計）</span><b id="sDep">'+fm(t.dep)+'</b></div>'
+  +'<div class="sp"><span class="muted">訂金（自動取整讓尾款是整數、最低 $500；寫區間時以最低價計）</span><b id="sDep">'+fm(t.dep)+'</b></div>'
   +'<div class="box" style="background:#FEF9E7;color:#7A5B00">總價 15,000 以下：客人一鍵確認。超過會自動要求手寫簽名。</div></section>';
   h+='<section><label for="f_note">給客人的備註（選填）</label><textarea id="f_note" placeholder="例如：電梯已預約、搬完幫忙拆床架">'+esc(d.note)+'</textarea>'
   +'<button class="btn" id="gen">'+(d._edit?'儲存修改（連結不變）':'產生報價單連結')+'</button></section>';
