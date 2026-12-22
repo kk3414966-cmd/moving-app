@@ -24,10 +24,11 @@ const tierPct = name => rules().tiers.find(t => t.name === name)?.pct ?? 0;
 const newToken = () => [...crypto.getRandomValues(new Uint8Array(15))].map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 24);
 const isCom = st => st && st.role !== 'temp';
 
-// 員工頁網址：正式版在 GitHub 上同一層；本機測試模式加 &local
+// 員工頁網址：正式版放在官網那邊（跟報價單頁一樣），手機點連結才不會被老闆 App 搶走；本機測試模式用同一層 + &local
+const STAFF_PAGE = 'https://kk3414966-cmd.github.io/business-sites/moving/staff.html';
 export const linkOf = st => {
-  const base = location.origin + location.pathname.replace(/[^/]*$/, '');
-  return `${base}staff.html?t=${st.token}${db.getMode() === 'local' ? '&local' : ''}`;
+  if (db.getMode() === 'local') return `${location.origin + location.pathname.replace(/[^/]*$/, '')}staff.html?t=${st.token}&local`;
+  return `${STAFF_PAGE}?t=${st.token}`;
 };
 
 // ---- 時數：自己填的 > 員工按的開始／結束 > 預設 3 小時 ----
