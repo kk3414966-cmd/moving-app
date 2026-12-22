@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3864">
+<meta name="robots" content="noindex">
+<title>搬家專車｜我的工作</title>
+<link rel="icon" href="icon-192.png">
+<style>
+/* 樣子照老闆 App 的行事曆（TimeTree）：月曆上直接寫工作，點日期從下面跳出當天清單 */
+:root { --bg:#f4f6fa; --card:#fff; --ink:#1d2433; --muted:#6b7385; --line:#e3e7ef; --navy:#1f3864; --yellow:#f5c518; --green:#1e8a4c; --job:#2ecc87; --red:#c0392b; --blue:#2f7de1; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+button { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 4px 10px; color: var(--ink); cursor: pointer; }
+header { background: var(--navy); color: #fff; padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
+header h1 { margin: 0; font-size: 18px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header .pay { font-size: 13px; background: #ffffff1f; border-radius: 14px; padding: 3px 10px; white-space: nowrap; }
+header .pay b { color: var(--yellow); font-size: 15px; }
+main { padding: 6px 0 40px; max-width: 1100px; margin: 0 auto; }
+.cal-head { display: flex; justify-content: space-between; align-items: center; padding: 0 8px 4px; }
+.cal-head h2 { font-size: 18px; margin: 0; white-space: nowrap; }
+.cal-tools { display: flex; align-items: center; gap: 3px; }
+.cal-tools button { padding: 4px 8px; font-size: 14px; white-space: nowrap; }
+.seg-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin-left: 2px; }
+.seg-toggle button { border: none; border-radius: 0; padding: 4px 10px; }
+.seg-toggle button.on { background: var(--job); color: #fff; }
+.twk { display: grid; grid-template-columns: repeat(7, 1fr); font-size: 12px; text-align: center; color: var(--muted); border-bottom: 1px solid var(--line); padding: 3px 0; background: var(--card); }
+.twk .sat { color: var(--blue); } .twk .sun { color: var(--red); }
+.tmonth { background: var(--card); }
+.tweek { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid var(--line); }
+.tc { min-height: 96px; border-right: 1px solid var(--line); position: relative; cursor: pointer; overflow: hidden; }
+.tc:last-child { border-right: none; }
+.tc .dn { display: inline-block; font-size: 12px; font-weight: 600; margin: 2px 0 0 3px; min-width: 18px; text-align: center; line-height: 16px; }
+.tc.d6 .dn { color: var(--blue); } .tc.d0 .dn { color: var(--red); }
+.tc.other { background: #f7f8fa; } .tc.other .dn { opacity: .45; }
+.tc.today .dn { background: #222; color: #fff !important; border-radius: 10px; }
+.tc.sel { background: #eaf7f0; }
+.seg { display: block; margin: 1px 1px 0; height: 15px; line-height: 15px; font-size: 10.5px; font-weight: 600; white-space: nowrap; overflow: hidden; padding: 0 3px; border-radius: 3px; color: var(--job); }
+.seg.done { color: #8a93a6; }
+.seg.mine-pay { color: #fff; background: var(--job); }
+.tt-more { display: block; font-size: 10px; color: var(--muted); padding-left: 3px; }
+.tt-sum { position: absolute; right: 2px; bottom: 1px; font-size: 9.5px; font-weight: 700; color: var(--green); }
+.tweekview { background: var(--card); }
+.wrow { display: flex; border-bottom: 1px solid var(--line); min-height: 58px; cursor: pointer; }
+.wrow.today { background: #fffbe6; }
+.wdate { width: 58px; flex: none; text-align: center; padding: 6px 0; border-right: 1px solid var(--line); position: relative; }
+.wdate b { display: block; font-size: 18px; line-height: 1.2; } .wdate small { color: var(--muted); }
+.wdate.d6 b { color: var(--blue); } .wdate.d0 b { color: var(--red); }
+.wlist { flex: 1; padding: 6px 8px; font-size: 14px; }
+.wi { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
+.wi i { width: 4px; align-self: stretch; border-radius: 2px; background: var(--job); flex: none; }
+.wi .wt { color: var(--muted); font-size: 13px; width: 44px; flex: none; }
+.legend { padding: 8px 10px; font-size: 13px; color: var(--muted); }
+/* 當天清單（從下面跳出來） */
+#sheet { position: fixed; inset: 0; background: #0006; z-index: 20; display: none; align-items: flex-end; justify-content: center; }
+#sheet.open { display: flex; }
+#sheet-body { background: var(--bg); width: 100%; max-width: 760px; max-height: 88vh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 12px 14px 28px; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; }
+.sheet-head h3 { margin: 4px 0 8px; color: var(--navy); font-size: 18px; }
+.sheet-head button { border: none; background: none; font-size: 20px; color: var(--navy); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; border-left: 5px solid var(--job); }
+.job .when { color: var(--navy); font-weight: 600; }
+.job h4 { margin: 2px 0 4px; font-size: 18px; }
+.job dl { display: grid; grid-template-columns: 72px 1fr; gap: 4px 8px; margin: 8px 0; font-size: 15px; }
+.job dt { color: var(--muted); } .job dd { margin: 0; }
+.job a.nav { display: inline-block; margin-top: 2px; font-size: 14px; color: var(--blue); }
+.note { white-space: pre-wrap; background: #fff8dc; border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 15px; }
+.paybox { background: #eaf6ef; border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 14px; color: #245c3a; }
+.paybox b { font-size: 18px; color: var(--green); }
+.acts { display: flex; gap: 8px; margin-top: 8px; }
+.acts button { flex: 1; font-weight: 600; padding: 10px; border-radius: 10px; border: 0; background: var(--navy); color: #fff; }
+.state { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 20px; background: #e3f4ea; color: var(--green); margin-left: 6px; vertical-align: 2px; }
+.empty { text-align: center; color: var(--muted); padding: 24px 8px; }
+.err { text-align: center; color: var(--muted); padding: 60px 16px; }
+@media (min-width: 900px) {
+  .tc { min-height: 140px; } .tc .dn { font-size: 15px; margin: 4px 0 0 6px; }
+  .twk { font-size: 14px; padding: 6px 0; }
+  .seg { height: 18px; line-height: 18px; font-size: 13px; padding: 0 5px; }
+}
+.newjobs { margin: 10px 10px 4px; background: #fff8e1; border: 2px solid #f5c242; border-radius: 14px; padding: 10px 12px; }
+.newjobs h3 { margin: 0 0 6px; font-size: 17px; display: flex; gap: 8px; align-items: center; }
+.newjobs .badge { background: #e53935; color: #fff; border-radius: 10px; font-size: 12px; padding: 1px 8px; }
+.nj { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px dashed #e8d48a; }
+.nj small { display: block; color: #666; font-size: 13px; margin-top: 2px; }
+.nj.no { opacity: .55; }
+.nj-btn { display: flex; flex-direction: column; gap: 6px; align-items: stretch; min-width: 92px; text-align: center; }
+.nj-btn button { font: inherit; font-size: 15px; padding: 8px 10px; border-radius: 10px; border: 1px solid #ccc; background: #fff; }
+.nj-btn button.yes { background: #1f8f4e; color: #fff; border: 0; font-weight: 700; }
+.nj-btn .ok { color: #1f8f4e; font-weight: 700; font-size: 14px; } .nj-btn .no { color: #888; font-size: 14px; }
+.punch { border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; margin: 8px 0; background: #fbfcfe; }
+.pk { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed var(--line); font-size: 15px; color: var(--muted); }
+.pk:first-child { border-top: 0; } .pk.ok { color: var(--green); } .pk span { width: 18px; text-align: center; } .pk b { font-weight: 600; } .pk small { margin-left: auto; font-size: 13px; }
+.ph-btn { border: 1px solid var(--line); border-radius: 9px; padding: 4px 10px; font-size: 14px; color: var(--navy); background: #fff; cursor: pointer; white-space: nowrap; }
+.ph-btn.busy { opacity: .6; pointer-events: none; }
+.go { display: block; width: 100%; margin-top: 8px; padding: 14px; font-size: 18px; font-weight: 700; border: 0; border-radius: 12px; background: var(--green); color: #fff; }
+.hint { margin: 4px 0 2px; font-size: 12px; color: var(--muted); text-align: center; }
+.warn { margin: 8px 0 2px; color: #b26a00; font-weight: 600; text-align: center; }
+.cash { display: block; margin-top: 8px; font-weight: 600; } .cash input { display: block; width: 100%; font: inherit; font-size: 18px; padding: 8px 10px; margin-top: 4px; border: 2px solid #f5c242; border-radius: 10px; }
+.tag.solo { background: #fff3d6; color: #8a5a00; }
+.pl { display: flex; justify-content: space-between; padding: 2px 0; } .pl.sum { border-top: 1px solid #cfe3d6; margin-top: 3px; padding-top: 4px; font-weight: 600; }
+</style>
+</head>
+<body>
+<header><h1 id="who">搬家專車</h1><span class="pay" id="pay"></span></header>
+<main id="main"><div class="err">讀取中…</div></main>
+<div id="sheet"><div id="sheet-body"></div></div>
+<script type="module">
+import { firebaseConfig } from './config.js';
+
+const qs = new URLSearchParams(location.search), token = qs.get('t') || '', LOCAL = qs.has('local');
+const FB = 'https://www.gstatic.com/firebasejs/10.12.2';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round(+n || 0)).toLocaleString('zh-TW');
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return ymd(x); };
+const today = ymd(new Date());
+const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+const dayTxt = d => { const x = new Date(d + 'T00:00:00'); return `${x.getFullYear()}年${x.getMonth() + 1}月${x.getDate()}日（${WEEK[x.getDay()]}）`; };
+const hm = iso => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const floor = f => f === '' || f == null ? '' : String(f) === '0' ? '有電梯' : `${f} 樓（走樓梯）`;
+const route = j => [j.from, j.to && j.to !== j.from ? j.to : ''].filter(Boolean).join('→') || '搬家工作';
+const ROLE = { temp: '臨時 PT', pt: '固定 PT', emp: '固定員工' };
+const LANES = () => innerWidth >= 900 ? 5 : 4;
+
+let board = null, write = null, ym = today.slice(0, 7), mode = 'month', weekStart = null, openDate = null;
+const jobs = () => JSON.parse(board?.json || '[]');
+const acksOf = id => (board?.acks || {})[id] || {};
+const isCom = () => board?.role !== 'temp';
+const onDay = d => jobs().filter(j => j.date === d);
+
+function render() {
+  if (!board) { $('#who').textContent = '搬家專車'; $('#pay').textContent = ''; $('#main').innerHTML = '<div class="err">這個連結無效，或已經停用了。<br>請跟老闆拿新的連結。</div>'; return; }
+  $('#who').textContent = `${board.name} 的工作`;
+  document.title = `搬家專車｜${board.name} 的工作`;
+  // 上面顯示：這個月（月曆翻到的那個月）已完成的薪水
+  const shown = mode === 'month' ? ym : (weekStart || today).slice(0, 7);
+  const sum = jobs().filter(j => j.date.slice(0, 7) === shown && j.pay != null && (isCom() || j.done || j.date <= today)).reduce((s, j) => s + j.pay, 0);
+  $('#pay').innerHTML = `${+shown.slice(5)}月薪水 <b>${money(sum)}</b>`;
+  $('#main').innerHTML = openHtml() + (mode === 'month' ? monthView() : weekView()) + `<div class="legend">${ROLE[board.role] || ''}｜跟老闆的行事曆自動同步｜點日期看工作內容</div>`;
+  if (openDate) openDay(openDate);
+}
+
+const head = title => `<div class="cal-head"><h2>${title}</h2><div class="cal-tools">
+  <button data-today>今天</button><button data-prev aria-label="上一個">‹</button><button data-next aria-label="下一個">›</button>
+  <span class="seg-toggle"><button data-mode="month" class="${mode === 'month' ? 'on' : ''}">月</button><button data-mode="week" class="${mode === 'week' ? 'on' : ''}">週</button></span></div></div>`;
+
+// 月曆：一週從週一開始（跟 App 一樣），每天直接寫「時間 起點→終點」
+function monthView() {
+  const [y, m] = ym.split('-').map(Number), first = `${ym}-01`, lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const start = addDays(first, -lead), weeks = Math.ceil((lead + new Date(y, m, 0).getDate()) / 7);
+  let html = '';
+  for (let w = 0; w < weeks; w++) {
+    html += '<div class="tweek">' + [...Array(7)].map((_, i) => {
+      const d = addDays(start, w * 7 + i), dow = new Date(d + 'T00:00:00').getDay(), list = onDay(d);
+      const max = LANES(), show = list.length > max ? list.slice(0, max - 1) : list;
+      const segs = show.map(j => `<span class="seg ${j.done || acksOf(j.id).end ? 'done' : ''}">${j.time && innerWidth >= 600 ? j.time.replace(/^0/, '') + ' ' : ''}${esc(route(j))}</span>`).join('');
+      const pay = list.reduce((s, j) => s + (j.pay != null && (isCom() || j.done || j.date <= today) ? j.pay : 0), 0);
+      return `<div class="tc ${+d.slice(5, 7) !== m ? 'other' : ''} ${d === today ? 'today' : ''} ${d === openDate ? 'sel' : ''} d${dow}" data-day="${d}"><span class="dn">${+d.slice(8)}</span>${segs}${list.length > max ? `<span class="tt-more">+${list.length - max + 1}</span>` : ''}${pay ? `<span class="tt-sum">+${pay >= 10000 ? Math.round(pay / 1000) / 10 + '萬' : pay.toLocaleString('zh-TW')}</span>` : ''}</div>`;
+    }).join('') + '</div>';
+  }
+  return `${head(`${y}年${m}月`)}<div class="twk">${['一', '二', '三', '四', '五', '六', '日'].map((x, i) => `<div class="${i === 5 ? 'sat' : i === 6 ? 'sun' : ''}">${x}</div>`).join('')}</div><div class="tmonth">${html}</div>`;
+}
+
+function weekView() {
+  const base = weekStart || today, mon = addDays(base, -((new Date(base + 'T00:00:00').getDay() + 6) % 7));
+  weekStart = mon;
+  const days = [...Array(7)].map((_, i) => addDays(mon, i));
+  const rows = days.map(d => {
+    const x = new Date(d + 'T00:00:00'), list = onDay(d);
+    return `<div class="wrow ${d === today ? 'today' : ''}" data-day="${d}"><div class="wdate d${x.getDay()}"><b>${x.getDate()}</b><small>${WEEK[x.getDay()]}</small></div>
+      <div class="wlist">${list.map(j => `<div class="wi"><i></i><span class="wt">${j.time || '全天'}</span>${esc(route(j))}${j.pay != null ? `　<b style="color:var(--green)">${money(j.pay)}</b>` : ''}</div>`).join('') || '&nbsp;'}</div></div>`;
+  }).join('');
+  return `${head(`${+mon.slice(5, 7)}月${+mon.slice(8)}日 – ${+days[6].slice(5, 7)}月${+days[6].slice(8)}日`)}<div class="tweekview">${rows}</div>`;
+}
+
+// 🔔 新工作：老闆勾「需要人手」的工作，所有助手都看得到，按「我可以／沒空」
+const openJobs = () => JSON.parse(board?.open || '[]');
+function openHtml() {
+  const list = openJobs(); if (!list.length) return '';
+  const fresh = list.filter(j => !acksOf(j.id).want).length;
+  return `<div class="newjobs"><h3>🔔 有工作需要人手${fresh ? `<span class="badge">${fresh} 筆新的</span>` : ''}</h3>${list.map(j => {
+    const w = acksOf(j.id).want, x = new Date(j.date + 'T00:00:00');
+    return `<div class="nj ${w || 'new'}"><div><b>${x.getMonth() + 1}/${x.getDate()}（${WEEK[x.getDay()]}）${j.time ? ' ' + j.time : ' 全天'}</b>　${esc(route(j).replace('→', ' → '))}
+      <small>${[j.services.join('、'), floor(j.fromFloor) && '搬出 ' + floor(j.fromFloor), floor(j.toFloor) && '搬入 ' + floor(j.toFloor), `還缺 ${j.need} 人`, !isCom() && board.wage ? `時薪 ${money(board.wage)}` : ''].filter(Boolean).join('｜')}</small>
+      ${j.note ? `<small>📝 ${esc(j.note)}</small>` : ''}</div>
+      <div class="nj-btn">${w === 'yes' ? '<span class="ok">✋ 已回：我可以<br><small>等老闆確認</small></span><button data-want="" data-id="' + j.id + '">改</button>'
+        : w === 'no' ? '<span class="no">已回：沒空</span><button data-want="" data-id="' + j.id + '">改</button>'
+        : `<button class="yes" data-want="yes" data-id="${j.id}">✋ 我可以</button><button data-want="no" data-id="${j.id}">沒空</button>`}</div></div>`; }).join('')}</div>`;
+}
+
+// 點日期：從下面跳出當天的工作（地址、樓層、注意事項、薪水、收到／開始／結束）
+function openDay(d) {
+  openDate = d;
+  const list = onDay(d).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+  $('#sheet-body').innerHTML = `<div class="sheet-head"><h3>${dayTxt(d)}</h3><button data-close aria-label="關閉">✕</button></div>
+    ${list.map(jobHtml).join('') || '<div class="empty">這天沒有排你的工作</div>'}`;
+  $('#sheet').classList.add('open');
+}
+const closeDay = () => { openDate = null; $('#sheet').classList.remove('open'); render(); };
+
+// ---- 打卡：收到 → 出發 → 抵達 → 搬前照片 → 搬完照片 → 完成（每一步記時間＋位置）----
+const STEPS = [['got', '👍 收到'], ['depart', '🚗 出發'], ['start', '📍 抵達'], ['end', '✅ 完成']];
+const photoN = (a, k) => (a.photos || {})[k] || 0;
+function stepsHtml(j, a) {
+  const next = STEPS.find(([k]) => !a[k])?.[0];
+  const line = (k, txt) => `<div class="pk ${a[k] ? 'ok' : ''}"><span>${a[k] ? '✔' : '○'}</span><b>${txt.slice(2)}</b><small>${a[k] ? hm(a[k]) + (a.loc?.[k] ? '　已記位置' : '') : ''}</small></div>`;
+  const pline = (k, txt) => `<div class="pk ${photoN(a, k) ? 'ok' : ''}"><span>${photoN(a, k) ? '✔' : '○'}</span><b>${txt}</b><small>${photoN(a, k) ? photoN(a, k) + ' 張' : board.photoRequired && k === 'after' ? '必拍' : '可拍可不拍'}</small>
+    ${a.end ? '' : `<label class="ph-btn">📷 拍照<input type="file" accept="image/*" capture="environment" data-photo="${k}" data-id="${j.id}" hidden></label>`}</div>`;
+  const needCash = j.solo && next === 'end';
+  const blockEnd = next === 'end' && board.photoRequired && !photoN(a, 'after');
+  return `<div class="punch">
+    ${line('got', STEPS[0][1])}${line('depart', STEPS[1][1])}${line('start', STEPS[2][1])}
+    ${pline('before', '搬前照片')}${pline('after', '搬完照片')}
+    ${line('end', STEPS[3][1])}${a.cash ? `<div class="pk ok"><span>✔</span><b>回報收款</b><small>${money(a.cash)}</small></div>` : ''}
+    ${next && j.date >= addDays(today, -3) ? `${needCash ? `<label class="cash">這趟收到多少錢？<input type="number" inputmode="numeric" data-cash="${j.id}" placeholder="例：9000"></label>` : ''}
+      ${blockEnd ? '<p class="warn">要先拍「搬完照片」才能按完成</p>' : `<button class="go" data-ack="${next}" data-id="${j.id}">${STEPS.find(([k]) => k === next)[1]}</button>`}
+      <p class="hint">按下去會記下時間和你現在的位置</p>` : ''}
+  </div>`;
+}
+// 薪水：一步一步列出公式（抽成的人）；時薪的人列時數 × 時薪
+function payHtml(j, a) {
+  if (isCom()) {
+    if (j.pay == null) return `<div class="paybox">💰 工作完成、老闆確認收款後計算（你的等級 ${esc(j.tier || '')} ${j.pct}%${j.bonus ? `，獨跑加給 ${money(j.bonus)}` : ''}）</div>`;
+    const r = (l, v, cls = '') => `<div class="pl ${cls}"><span>${l}</span><span>${v}</span></div>`;
+    return `<div class="paybox">${r('收款', money(j.amount))}${j.cost ? r('− 油資、成本', money(j.cost)) : ''}${j.tempCost ? r('− 時薪幫手', money(j.tempCost)) : ''}
+      ${r('業績', money(j.perf), 'sum')}${r('÷ 抽成人數', j.n + ' 人' + (j.n === 1 ? '（獨跑）' : ''))}${r(`× 你的等級 ${esc(j.tier || '')}`, j.pct + '%')}${j.bonus ? r('＋ 獨跑加給', money(j.bonus)) : ''}
+      ${r('這趟薪水', `<b>${money(j.pay)}</b>`, 'sum')}</div>`;
+  }
+  return j.pay != null ? `<div class="paybox">💰 ${j.hoursSet || a.end || j.done ? '' : '預估 '}${j.hours} 小時 × ${money(j.wage)} = <b>${money(j.pay)}</b></div>` : '';
+}
+function jobHtml(j) {
+  const a = acksOf(j.id);
+  const nav = addr => addr ? `<br><a class="nav" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}" target="_blank" rel="noopener">📍 導航</a>` : '';
+  return `<div class="card job">
+    <div class="when">${j.time ? j.time + (j.endTime ? ' - ' + j.endTime : '') : '全天'}${j.done || a.end ? '<span class="tag">已完成</span>' : ''}${j.solo ? '<span class="tag solo">你帶隊</span>' : ''}</div>
+    <h4>${esc(route(j).replace('→', ' → '))}</h4>
+    <dl>
+      ${j.services.length ? `<dt>工作內容</dt><dd>${esc(j.services.join('、'))}</dd>` : ''}
+      <dt>車</dt><dd>${esc(j.truck ? j.truck + ' 噸' : '')}${+j.trucks > 1 ? `，${j.trucks} 車` : ''}</dd>
+      ${floor(j.fromFloor) || floor(j.toFloor) ? `<dt>樓層</dt><dd>搬出 ${floor(j.fromFloor) || '－'}<br>搬入 ${floor(j.toFloor) || '－'}</dd>` : ''}
+      ${j.fromAddr ? `<dt>搬出地址</dt><dd>${esc(j.fromAddr)}${nav(j.fromAddr)}</dd>` : ''}
+      ${j.toAddr ? `<dt>搬入地址</dt><dd>${esc(j.toAddr)}${nav(j.toAddr)}</dd>` : ''}
+      ${j.client ? `<dt>客人</dt><dd>${esc(j.client)}</dd>` : ''}
+      ${j.mates.length ? `<dt>一起去</dt><dd>${esc(j.mates.join('、'))}</dd>` : ''}
+    </dl>
+    ${j.note ? `<div class="note">${esc(j.note)}</div>` : ''}
+    ${stepsHtml(j, a)}
+    ${payHtml(j, a)}
+  </div>`;
+}
+
+// 位置：只在按下去那一刻問一次（10 秒拿不到就不記，不擋打卡）
+const where = () => new Promise(res => {
+  if (!navigator.geolocation) return res(null);
+  navigator.geolocation.getCurrentPosition(p => res({ lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), acc: Math.round(p.coords.accuracy) }), () => res(null), { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+});
+// 照片：縮小到最長邊 1280、JPEG 壓縮，再存起來
+function shrink(file) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const s = Math.min(1, 1280 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); let q = 0.7, d = c.toDataURL('image/jpeg', q); while (d.length > 700000 && q > 0.3) { q -= 0.1; d = c.toDataURL('image/jpeg', q); } res(d); };
+    img.onerror = rej; img.src = url;
+  });
+}
+let addPhoto = null;
+document.addEventListener('change', async e => {
+  const i = e.target.closest('[data-photo]'); if (!i || !i.files.length) return;
+  const id = i.dataset.id, k = i.dataset.photo, lab = i.closest('label'); lab.classList.add('busy'); lab.firstChild.textContent = '上傳中…';
+  try {
+    for (const file of i.files) { const data = await shrink(file); await addPhoto({ eid: id, kind: k, at: new Date().toISOString(), data }); }
+    const a = { ...acksOf(id) }; a.photos = { ...(a.photos || {}), [k]: photoN(a, k) + i.files.length }; if (!a.got) a.got = new Date().toISOString();
+    await write(id, a);
+  } catch (err) { console.warn(err); alert('照片沒有送出去，請確認網路後再拍一次。'); lab.classList.remove('busy'); lab.firstChild.textContent = '📷 拍照'; }
+});
+document.addEventListener('click', async e => {
+  if (e.target === $('#sheet') || e.target.closest('[data-close]')) return closeDay();
+  const t = e.target.closest('[data-want],[data-ack],[data-day],[data-prev],[data-next],[data-today],[data-mode]'); if (!t) return;
+  const d = t.dataset;
+  if (d.want !== undefined) {
+    t.disabled = true; const a = { ...acksOf(d.id) }; if (d.want) { a.want = d.want; a.wantAt = new Date().toISOString(); } else { delete a.want; delete a.wantAt; }
+    try { await write(d.id, a); } catch { alert('沒有送出去，請確認網路後再按一次。'); t.disabled = false; }
+    return;
+  }
+  if (d.day) return openDay(d.day);
+  if (d.mode) { mode = d.mode; weekStart = mode === 'week' ? (ym === today.slice(0, 7) ? today : ym + '-01') : null; if (mode === 'month' && weekStart) ym = weekStart.slice(0, 7); return render(); }
+  if (d.today !== undefined) { ym = today.slice(0, 7); weekStart = today; return render(); }
+  if (d.prev !== undefined || d.next !== undefined) {
+    const n = d.next !== undefined ? 1 : -1;
+    if (mode === 'month') { const [y, m] = ym.split('-').map(Number); ym = ymd(new Date(y, m - 1 + n, 1)).slice(0, 7); }
+    else { weekStart = addDays(weekStart, 7 * n); ym = weekStart.slice(0, 7); }
+    return render();
+  }
+  const k = d.ack, id = d.id, a = { ...acksOf(id) };
+  if (k === 'end') {
+    const ci = document.querySelector(`[data-cash="${id}"]`);
+    if (ci) { const v = Math.round(+ci.value); if (!(v > 0)) { alert('請先填這趟收到多少錢'); ci.focus(); return; } a.cash = v; }
+    if (!confirm('確定這趟工作完成了嗎？')) return;
+  }
+  t.disabled = true; t.textContent = '記錄中…';
+  const now = new Date().toISOString(), loc = k === 'got' ? null : await where();
+  a[k] = now; if (!a.got) a.got = now; if (k === 'start' && !a.depart) a.depart = now;
+  if (loc) a.loc = { ...(a.loc || {}), [k]: loc };
+  try { await write(id, a); } catch { alert('沒有送出去，請確認網路後再按一次。'); t.disabled = false; }
+});
+addEventListener('resize', () => { if (mode === 'month' && board) render(); });
+
+(async () => {
+  if (!token) return render();
+  if (LOCAL || !firebaseConfig) {
+    // 本機測試：跟 App 用同一個瀏覽器的資料
+    const KEY = 'moving-staff-boards', read = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
+    board = read()[token] || null;
+    write = async (id, v) => { const all = read(); all[token].acks = { ...(all[token].acks || {}), [id]: v }; localStorage.setItem(KEY, JSON.stringify(all)); board = all[token]; render(); };
+    addEventListener('storage', e => { if (e.key === KEY) { board = read()[token] || null; render(); } });
+    addPhoto = async p => { const PK = 'moving-staff-photos', all = JSON.parse(localStorage.getItem(PK) || '{}'); (all[token] ||= []).push(p); localStorage.setItem(PK, JSON.stringify(all)); };
+    return render();
+  }
+  const app = await import(`${FB}/firebase-app.js`), fs = await import(`${FB}/firebase-firestore.js`);
+  const db = fs.getFirestore(app.initializeApp(firebaseConfig));
+  const ref = fs.doc(db, 'staffBoards', token);
+  write = (id, v) => fs.updateDoc(ref, { [`acks.${id}`]: v });
+  // 照片：存在這個員工頁底下的 photos（只有老闆讀得到）
+  addPhoto = p => fs.addDoc(fs.collection(db, 'staffBoards', token, 'photos'), p);
+  fs.onSnapshot(ref, snap => { board = snap.exists() ? snap.data() : null; render(); }, () => { board = null; render(); });
+})();
+</script>
+</body>
+</html>

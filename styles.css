@@ -506,3 +506,108 @@ button.sm { padding: 3px 10px; font-size: 13px; white-space: nowrap; }
 /* 行程表單：實收金額 */
 .amt-ev>div{display:flex;align-items:center;gap:4px}
 .amt-ev input{width:130px;text-align:right;font-weight:700;font-size:18px}
+
+/* ---- 派工、員工 ---- */
+.crew { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 12px 0; background: var(--card); }
+.crew h4 { margin: 0 0 6px; }
+.crew label { display: block; margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+.crew label.check { color: var(--ink); font-size: 15px; }
+.crew-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.crew-row input.inline { width: 80px !important; }
+.crew-out { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.crew-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.crew-line .row { margin: 0; margin-left: auto; }
+.crew-line button, .staff-row button { padding: 5px 10px; font-size: 14px; }
+.staff-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.staff-row select { width: auto; }
+.staff-row .row { margin: 0; }
+.inline-l { display: inline-flex !important; align-items: center; gap: 4px; }
+.inline-l input.inline { width: 90px !important; }.crew-pick { padding-top: 0; }
+.crew-pick button { font-size: 13px; padding: 3px 12px; border-radius: 14px; }
+.crew-pick button.on { background: var(--orange); color: #fff; border-color: var(--orange); }
+.ev-when + .crew { margin-top: 4px; }
+/* ---- 需要人手、薪水試算、薪資表 ---- */
+.need-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff8e1; border-radius: 10px; padding: 6px 10px; margin-bottom: 6px; }
+.need-n { display: flex; align-items: center; gap: 4px; font-size: 14px; white-space: nowrap; } .need-n input { width: 60px; }
+.need-box { border: 2px solid #f5c242; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.need-line { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px dashed var(--line); }
+.need-line span:first-child { font-weight: 700; min-width: 64px; } .need-line span:nth-child(2) { flex: 1; font-size: 14px; }
+.need-line.yes span:nth-child(2) { color: var(--green); font-weight: 700; } .need-line.no { opacity: .5; }
+.need-line button { padding: 5px 12px; }
+.need-box > button { margin-top: 6px; }
+.pick-grid { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.paycalc { background: #f1f8f3; border: 1px solid #cfe8d7; border-radius: 10px; padding: 8px 10px; margin: 8px 0; }
+.paycalc h5 { margin: 0 0 6px; font-size: 15px; }
+.pc-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.pc-row > span:first-child { min-width: 108px; font-size: 14px; } .pc-row > input { flex: 1; }
+.pc-in { display: flex; align-items: center; gap: 4px; flex: 1; font-size: 14px; } .pc-in input { width: 70px; }
+.pc-st b { min-width: 70px; text-align: right; color: var(--green); font-size: 16px; }
+button.wide, .primary.wide { width: 100%; }
+.pay-btn { margin-left: auto; background: #fff8e1; border-color: #f5c242; }
+.pay-nav { display: flex; justify-content: center; align-items: center; gap: 16px; margin: 6px 0; font-size: 17px; }
+.pay-sum { font-size: 17px; margin: 6px 0; } .pay-sum b { color: var(--green); font-size: 22px; }
+.pay-st h4 { display: flex; align-items: baseline; gap: 8px; } .pay-st h4 span { margin-left: auto; color: var(--green); }
+.pay-tb { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pay-tb th { text-align: left; color: var(--muted); font-weight: 400; border-bottom: 1px solid var(--line); padding: 4px 3px; }
+.pay-tb td { padding: 6px 3px; border-bottom: 1px solid var(--line); } .pay-tb tr[data-s-job] { cursor: pointer; } .pay-tb tr[data-s-job]:hover { background: #f4f6fa; }
+.pay-tb th, .pay-tb td { text-align: left !important; } .pay-tb td:last-child, .pay-tb th:last-child { text-align: right !important; }
+
+/* ---- 工作內容：分頁籤（內容／派工／薪水）---- */
+.ev-tabs { display: flex; gap: 4px; background: #eef1f6; border-radius: 12px; padding: 4px; margin: 10px 0 12px; }
+.ev-tabs button { flex: 1; border: 0; background: none; border-radius: 9px; padding: 9px 4px; font-size: 15px; color: var(--muted); position: relative; }
+.ev-tabs button.on { background: #fff; color: var(--navy); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.ev-tabs .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e53935; vertical-align: middle; }
+.ev-tabs-wrap .ev-pane { display: none; }
+.ev-tabs-wrap[data-tab="info"] [data-pane="info"], .ev-tabs-wrap[data-tab="crew"] [data-pane="crew"], .ev-tabs-wrap[data-tab="pay"] [data-pane="pay"] { display: block; }
+.ev-tabs-wrap .crew { border: 0; padding: 0; background: none; margin: 0; }
+.cw-list { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 10px; }
+.cw-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: #fff; }
+.cw-row:first-child { border-top: 0; }
+.cw-row.on { background: #f3f8ff; }
+.cw-row label.check { flex: 1; display: flex; align-items: center; gap: 8px; margin: 0; }
+.cw-row label.check b { font-size: 16px; }
+.cw-st { font-size: 14px; white-space: nowrap; } .cw-st em { font-style: normal; font-weight: 700; }
+button.sm { padding: 5px 10px; font-size: 14px; }
+.cw-more { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin: 10px 0; background: #fff; }
+.cw-more summary { cursor: pointer; font-size: 15px; }
+.cw-more[open] summary { margin-bottom: 6px; }
+.pc-out { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; }
+.pc-big { display: flex; justify-content: space-between; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.pc-big span { font-size: 17px; font-weight: 700; } .pc-big span small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+.pc-big b { font-size: 24px; color: var(--green); } .pc-big b small { font-size: 14px; color: var(--muted); font-weight: 400; }
+
+/* ---- 員工頁（導覽列「員工」）---- */
+.sv { padding: 4px 2px 90px; }
+.sv-head { display: flex; justify-content: space-between; align-items: center; } .sv-head h2 { margin: 8px 0; }
+.sv-alert { background: #fff8e1; border: 2px solid #f5c242; border-radius: 12px; padding: 10px 12px; margin: 6px 0 10px; font-size: 16px; }
+.sv-h { margin: 22px 0 6px; }
+.sv-pay { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 6px 12px 12px; }
+.sv-pay section { margin: 8px 0; }
+.sj-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.sj { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; cursor: pointer; }
+.sj.need { border: 2px solid #f5c242; background: #fffdf3; }
+.sj-date { width: 76px; flex: none; } .sj-date b { display: block; font-size: 15px; } .sj-date small { color: var(--muted); }
+.sj-main { flex: 1; min-width: 0; }
+.sj-route { font-size: 17px; font-weight: 700; }
+.sj-who { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; font-size: 14px; }
+.sj-who .who { background: #eef4ff; border-radius: 8px; padding: 1px 8px; }
+.sj-who .miss { color: #b26a00; font-weight: 700; } .sj-who .yes { color: var(--green); font-weight: 700; }
+.sj-pay { color: var(--green); font-weight: 700; white-space: nowrap; } .sj-pay span { color: var(--muted); margin-left: 6px; font-weight: 400; }
+.pane-h { margin: 14px 0 8px; font-size: 16px; }
+
+/* 當天清單：發布到員工頁的「🙋」 */
+.pub-btn { margin-left: auto; flex: none; padding: 6px 10px; font-size: 15px; border-radius: 10px; background: #fff; border: 1px solid var(--line); white-space: nowrap; }
+.pub-btn.on { background: #fff8e1; border-color: #f5c242; color: #8a5a00; font-size: 13px; font-weight: 700; }
+
+/* ---- 打卡紀錄（老闆看）---- */
+.live { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 4px 12px 8px; margin: 8px 0; }
+.live-h { display: flex; justify-content: space-between; padding: 8px 0; cursor: pointer; font-size: 16px; }
+.track { border-top: 1px solid var(--line); padding: 6px 0; }
+.modal .track, #modal .track { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin: 8px 0; background: #fbfcfe; }
+.tk { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 14px; }
+.tk.warn { background: #fff8e1; border-radius: 8px; padding: 3px 6px; }
+.tk-r { margin-left: auto; white-space: nowrap; font-size: 13px; }
+.late { color: #b45309; }
+.ph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.ph-grid a { display: block; text-decoration: none; color: var(--muted); font-size: 12px; text-align: center; }
+.ph-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }

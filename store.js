@@ -43,7 +43,7 @@ const inLive = (c, r) => !r || !BIG.includes(c) || (r.date || '') >= liveFrom ||
 
 export async function init() {
   // 網址加 ?local 可用本機試用模式（測試用）
-  if (!firebaseConfig || new URLSearchParams(location.search).has('local')) { loadLocal(); loadQuotesLocal(); mode = 'local'; syncedResolve(true); notify(); return { mode }; }
+  if (!firebaseConfig || new URLSearchParams(location.search).has('local')) { loadLocal(); loadQuotesLocal(); loadBoardsLocal(); mode = 'local'; syncedResolve(true); notify(); return { mode }; }
   const app = await import(`${FB}/firebase-app.js`);
   authMod = await import(`${FB}/firebase-auth.js`);
   fs = await import(`${FB}/firebase-firestore.js`);
@@ -69,6 +69,14 @@ export async function init() {
           notify();
         }, err => console.warn('官網預約同步失敗（Firebase 規則還沒設定？）', err));
       } catch (e) { console.warn('官網預約同步失敗', e); }
+      // 員工頁：頂層集合 staffBoards/{代碼}，只監聽自己的（看員工按了收到／開始／結束）
+      try {
+        fs.onSnapshot(fs.query(fs.collection(db, 'staffBoards'), fs.where('ownerUid', '==', uid)), snap => {
+          boardErr = false;
+          snap.docChanges().forEach(ch => { if (ch.type !== 'removed') boardCache.set(ch.doc.id, ch.doc.data()); else boardCache.delete(ch.doc.id); });
+          if (snap.docChanges().length) notify();
+        }, err => { boardErr = true; console.warn('員工頁同步失敗（Firebase 規則還沒設定？）', err); });
+      } catch (e) { boardErr = true; console.warn('員工頁同步失敗', e); }
       const col = c => fs.collection(db, 'users', uid, c);
       const queries = [
         ...COLLECTIONS.filter(c => !BIG.includes(c)).map(c => [c, col(c)]),
@@ -225,6 +233,39 @@ export async function quoteUpdate(id, patch) {
   quoteCache.set(id, rec); notify();
   if (mode === 'local') saveQuotesLocal(); else await fs.setDoc(fs.doc(db, 'quotes', id), stripId(rec));
   return rec;
+}
+
+// ---- 員工頁（每個員工一份，代碼是不可猜的長字串）----
+// 你寫 name、role、json（工作清單）；員工只能改 acks（收到／開始／結束），所以寫的時候用 merge，不蓋掉 acks
+const boardCache = new Map();
+const LSB = 'moving-staff-boards';
+let boardErr = false;
+export const boardGet = token => token ? boardCache.get(token) : undefined;
+export const boardError = () => boardErr;
+export const uidOf = () => uid;
+function loadBoardsLocal() {
+  const read = () => { try { boardCache.clear(); for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(LSB) || '{}'))) boardCache.set(k, v); } catch { /* 第一次 */ } };
+  read();
+  // 本機測試：員工頁開在另一個分頁按了按鈕，這邊跟著更新
+  window.addEventListener('storage', e => { if (e.key === LSB) { read(); notify(); } });
+}
+const saveBoardsLocal = () => { try { localStorage.setItem(LSB, JSON.stringify(Object.fromEntries(boardCache))); } catch { /* 空間不足 */ } };
+export async function setBoard(token, data) {
+  boardCache.set(token, { ...(boardCache.get(token) || {}), ...data });
+  if (mode === 'local') return saveBoardsLocal();
+  await fs.setDoc(fs.doc(db, 'staffBoards', token), JSON.parse(JSON.stringify(data)), { merge: true });
+}
+// 員工拍的照片：staffBoards/{代碼}/photos（一張一筆，壓縮過的 JPEG）
+export async function boardPhotos(token, eid) {
+  if (!token) return [];
+  if (mode === 'local') { try { return (JSON.parse(localStorage.getItem('moving-staff-photos') || '{}')[token] || []).filter(p => p.eid === eid); } catch { return []; } }
+  const snap = await fs.getDocs(fs.query(fs.collection(db, 'staffBoards', token, 'photos'), fs.where('eid', '==', eid)));
+  return snap.docs.map(d => d.data()).sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+}
+export async function boardDelete(token) {
+  boardCache.delete(token);
+  if (mode === 'local') return saveBoardsLocal();
+  await fs.deleteDoc(fs.doc(db, 'staffBoards', token));
 }
 
 // settings 只有一筆

@@ -4,6 +4,7 @@
 import * as db from './store.js';
 import * as L from './ledger.js';
 import { parseLine, ymd, guessCategory, ACTIVE_BANKS } from './parser.js';
+import { isPublished, togglePublish } from './staff.js';
 
 let C; // 從 app.js 傳進來：openModal, closeModal, toast, render, editTx, state
 export const initCalendar = ctx => { C = ctx; };
@@ -172,6 +173,11 @@ const txInner = t => `<span class="tt-time">${fmtTime(t.time)}</span><span class
 const txRow = t => pick
   ? `<label class="trow pick"><input type="checkbox" data-c-pick="${t.id}" ${pick.has(t.id) ? 'checked' : ''}>${txInner(t)}</label>`
   : `<div class="trow" data-c-tx="${t.id}">${txInner(t)}</div>`;
+// 還沒做的工作，右邊一顆「🙋」：按了就發布到員工頁（需要人手）；已發布的顯示「🙋 已發布」，再按取消
+const pubBtn = e => e.type !== 'job' || e.done || e.date < today() ? ''
+  : `<button type="button" class="pub-btn ${isPublished(e) ? 'on' : ''}" data-c-pub="${e.id}" aria-label="發布到員工頁">${isPublished(e) ? '🙋 已發布' : '🙋'}</button>`;
+// 點行程：照 TimeTree 直接進修改（派工在「員工」頁）
+export function openItem(id) { openForm(id); }
 export function openDay(date, keepPick) {
   if (!keepPick) pick = null;
   C.state.selDay = date;
@@ -184,7 +190,7 @@ export function openDay(date, keepPick) {
     <h4 class="day-sec">行程</h4>
     ${evs.map(({ rec: e }) => `<div class="trow ${isLate(e) ? 'late' : ''}" data-c-ev="${e.id}">
       <span class="tt-time">${timeText(e).replace(' - ', '<br>')}</span><span class="bar" style="background:${colorOf(e)}"></span>
-      <span class="tt-title">${esc(evTitle(e))}${e.type === 'job' || e.done ? `<small>${e.done ? '實收 ' + money(e.amount) : isLate(e) ? '還沒記收入' : '未完成'}</small>` : ''}</span></div>`).join('') || '<p class="muted center">沒有行程</p>'}
+      <span class="tt-title">${esc(evTitle(e))}${e.type === 'job' || e.done ? `<small>${e.done ? '實收 ' + money(e.amount) : isLate(e) ? '還沒記收入' : '未完成'}</small>` : ''}</span>${pubBtn(e)}</div>`).join('') || '<p class="muted center">沒有行程</p>'}
     ${sec('收入', inc, ` <b class="g">+${money(tot(inc))}</b>`)}
     ${sec('支出', exp, ` <b class="r">−${money(tot(exp))}</b>`)}
     ${sec('繳卡費', trf, '')}
@@ -573,7 +579,7 @@ function openSearch(q0 = '') {
 
 // ================= 點擊 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv],[data-c-show],[data-c-pick],[data-c-pickon],[data-c-bulk],[data-c-bulkset],[data-c-bulkok]');
+  const t = ev.target.closest('[data-c-pub],[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv],[data-c-show],[data-c-pick],[data-c-pickon],[data-c-bulk],[data-c-bulkset],[data-c-bulkok]');
   if (!t) return;
   ev.stopPropagation();
   const d = t.dataset, st = C.state;
@@ -604,7 +610,8 @@ document.addEventListener('click', async ev => {
       g.querySelector(`[name=label][value="${draft.label}"]`)?.click();
     });
   }
-  if (d.cEv) openForm(d.cEv);
+  if (d.cPub) { if (await togglePublish(d.cPub)) openDay(st.selDay, !!pick); }
+  else if (d.cEv) openForm(d.cEv);
   else if (d.cTx) C.editTx(d.cTx);
   else if (d.cNew !== undefined) openForm(null, d.cNew || st.selDay || today());
   else if (d.cEdit) openForm(d.cEdit);

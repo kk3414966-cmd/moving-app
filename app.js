@@ -8,6 +8,7 @@ import * as CAL from './calendar.js';
 import * as AV from './availability.js';
 import { mountQuotes } from './quotes.js';
 import { openSiteCms } from './sitecms.js';
+import * as S from './staff.js';
 const { evTitle, txLabel } = CAL;
 
 const $ = s => document.querySelector(s);
@@ -91,6 +92,11 @@ function chatView() {
 
 // 按 Enter 直接存檔，存完馬上出現在行事曆；要改就點那一筆
 async function submitInput(text) {
+  // 「@阿明」「＠小華」＝派給這個員工：先拿掉再解析，存好工作後派工
+  // 找不到的「@xxx」（例如 LINE ID）原封不動留在標題裡
+  const ats = [...text.matchAll(/[@＠]([^\s@＠]+)/g)].map(m => m[1]);
+  const crew = [...new Set(ats.map(S.staffByName).filter(Boolean))], unknown = S.staffList().length ? ats.filter(n => !S.staffByName(n)) : [];
+  if (crew.length) text = text.replace(/\s*[@＠]([^\s@＠]+)/g, (m, n) => S.staffByName(n) ? '' : m).trim();
   let p = parseLine(text, { categories: L.categories() });
   if (!p) return;
   if (p.kind === 'unknown') {
@@ -104,7 +110,14 @@ async function submitInput(text) {
   }
   const saved = await L.saveParsed(p);
   const days = (p.dates || [p.date]).map(md).join('、');
-  toast(saved.some(s => s.matched) ? '已找到這筆工作，標記完成' : `已記到 ${days}${p.event ? '' : '（' + summarize(p).split('｜').slice(0, 2).join(' ') + '）'}`);
+  let msg = saved.some(s => s.matched) ? '已找到這筆工作，標記完成' : `已記到 ${days}${p.event ? '' : '（' + summarize(p).split('｜').slice(0, 2).join(' ') + '）'}`;
+  if (crew.length || unknown.length) {
+    const jobs = saved.filter(s => s.col === 'events' && db.get('events', s.id)?.type === 'job');
+    for (const j of jobs) await S.assignCrew(j.id, crew.map(c => c.id));
+    if (crew.length) msg += jobs.length ? `，已派給 ${crew.map(c => c.name).join('、')}` : '（這筆不是工作，沒有派工）';
+    if (unknown.length) msg += `（找不到員工：${unknown.join('、')}）`;
+  }
+  toast(msg);
   render();
 }
 
@@ -266,6 +279,7 @@ function openModal(html) {
 const modalHead = (title, back) => `<div class="modal-head">${back ? '<button class="icon-btn" data-back aria-label="回設定">‹</button>' : ''}<h3>${esc(title)}</h3><button class="icon-btn x" data-close aria-label="關閉">✕</button></div>`;
 function closeModal() {
   $('#modal').classList.remove('open'); $('#modal-body').innerHTML = '';
+  if (state.tab === 'staff') render(); // 員工頁：關掉派工視窗後更新清單
   if (modalPushed) { modalPushed = false; modalBacking = true; history.back(); }
 }
 window.addEventListener('popstate', () => {
@@ -304,6 +318,10 @@ function settingsView() {
     <button data-c-tf>時間顯示：${st.timeFormat === '12' ? '12' : '24'} 小時制（點一下切換）</button></section>
   <section><h4>行事曆標籤</h4><p class="muted">改標籤名稱、顏色，以及對話框輸入時工作／記帳／記事自動用哪個標籤。</p>
     <button class="primary" data-c-labels>編輯標籤</button></section>
+  </details>
+  <details class="set-grp"><summary><b>👷 員工</b><small>員工名單、抽成等級、員工頁連結</small></summary>
+  <section><h4>員工</h4><p class="muted">新增員工、設定抽成等級和時薪。員工用連結看自己的工作和薪水，看不到你的帳。</p>
+    <div class="row"><button class="primary" data-act="staff">管理員工</button><button type="button" data-s-payroll>💰 薪資表</button></div></section>
   </details>
   <details class="set-grp"><summary><b>🌐 官網</b><small>換照片、案例、評論、二手家具</small></summary>
   <section><h4>官網內容</h4><p class="muted">換封面照、加搬家影片和案例、貼 Google 評論、上架二手家具。</p>
@@ -673,7 +691,7 @@ function render() {
     } else quoteApi.refresh();
     if (view.firstChild !== quoteRoot) { view.innerHTML = ''; view.appendChild(quoteRoot); }
   } else {
-    view.innerHTML = state.tab === 'chat' ? chatView() : state.tab === 'cal' ? CAL.calView() : statsView();
+    view.innerHTML = state.tab === 'chat' ? chatView() : state.tab === 'cal' ? CAL.calView() : state.tab === 'staff' ? S.staffView() : statsView();
   }
   document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
   $('#composer').classList.toggle('hide', state.tab !== 'chat');
@@ -686,7 +704,7 @@ function render() {
 
 // 左滑／右滑切換分頁：對話框 ⇄ 行事曆 ⇄ 統計
 // 不搶別人的手勢：月曆格子（本來就是左右滑換月）、彈出視窗、輸入框、可橫向捲動的區塊（常用記帳按鈕）、長按拖移中都不切
-const TAB_ORDER = ['chat', 'cal', 'stats', 'quote'];
+const TAB_ORDER = ['chat', 'cal', 'stats', 'quote', 'staff'];
 let swipe0 = null;
 document.addEventListener('touchstart', e => {
   const el = e.target;
@@ -720,7 +738,7 @@ document.addEventListener('click', async e => {
   if (d.tab) { state.tab = d.tab; render(); if (d.tab === 'chat') $('#input').focus(); }
   else if (d.go) { state.tab = d.go; render(); }
   else if (d.edit) { const [col, id] = d.edit.split(':'); editRecord(col, id); }
-  else if (d.ev) CAL.openForm(d.ev);
+  else if (d.ev) CAL.openItem(d.ev);
   else if (d.stats) { state.statsYm = ymAdd(state.statsYm, +d.stats); render(); }
   else if (d.stab) { state.statsTab = d.stab; state.statsCat = ''; render(); window.scrollTo(0, 0); }
   else if (d.scat !== undefined) { state.statsCat = state.statsCat === d.scat ? '' : d.scat; render(); }
@@ -735,6 +753,7 @@ document.addEventListener('click', async e => {
   else if (d.act === 'gmail-reset') readGmail(true);
   else if (d.act === 'gmail-history') readGmail(false, true);
   else if (d.act === 'cat-editor') openCategoryEditor();
+  else if (d.act === 'staff') S.openStaffEditor();
   else if (d.act === 'site-cms') openSiteCms({ openModal, closeModal, toast, modalHead });
   else if (d.act === 'logout') db.logout();
   else if (d.act === 'login') db.login().catch(err => toast('登入失敗：' + err.message));
@@ -756,6 +775,7 @@ $('#input').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !coarse) { e.preventDefault(); $('#composer').requestSubmit(); }
 });
 CAL.initCalendar({ openModal, closeModal, toast, render: () => render(), editTx: id => editRecord('transactions', id), state });
+S.initStaff({ openModal, closeModal, toast, render: () => render(), openEvent: CAL.openEvent, modalHead });
 window.addEventListener('online', render);
 window.addEventListener('offline', render);
 
@@ -773,6 +793,7 @@ window.addEventListener('offline', render);
     if (!ok) return;
     await L.seed();
     AV.start(); // 行程有變動就自動更新官網「已滿日期」
+    S.start();  // 派工有變動就自動更新員工頁
   });
   $('#input').focus();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
