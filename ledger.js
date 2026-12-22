@@ -154,10 +154,29 @@ export function categoryGroups(kind) {
   return { work: list.filter(isWork), personal: list.filter(c => !isWork(c)) };
 }
 
+// 不是代號寫法的行程（例如「紙箱20 英湖」）：名稱一模一樣、還沒記金額的，就是同一筆
+function findSameTitle(note, date) {
+  const key = s => (s || '').replace(/\s+/g, ''), k = key(note);
+  if (!k) return null;
+  return db.all('events').filter(e => !e.done && !e.repeat && key(e.title) === k)
+    .sort((a, b) => Math.abs(new Date(a.date) - new Date(date)) - Math.abs(new Date(b.date) - new Date(date)))[0] || null;
+}
+// 行程的錢算哪一類：工作（代號寫法、「工作」標籤、有填客源）→ 搬家・公帳；其他照關鍵字猜
+export const isWorkEvent = e => e.type === 'job' || !!e.lead || +eventLabel(e) === +autoLabels().job;
+
 /** 把確認卡片上的解析結果寫入資料庫，回傳寫了哪些東西 */
 export async function saveParsed(p, source = '手動') {
   const saved = [];
   let eventId = null;
+  if (!p.event && p.txs.length === 1 && p.txs[0].type === 'income' && source !== 'TimeTree') {
+    const t = p.txs[0], open = findSameTitle(t.note, t.date || p.date);
+    if (open) {
+      await db.update('events', open.id, { done: true, amount: t.amount, doneRaw: p.raw, title: `$${t.amount} ${open.title}` });
+      eventId = open.id; t.date = open.date; t.eventId = open.id;
+      if (isWorkEvent(open) && t.category === '其他收入') Object.assign(t, { category: '搬家', work: true });
+      saved.push({ col: 'events', id: open.id, matched: true });
+    }
+  }
   // 不是工作、有金額（-$1000 幫手、+$2000 紅包）：今天和以前的只記收支，不放行程（未來的照放，官網才會擋時段）
   const moneyOnly = p.event && p.event.type !== 'job' && p.txs.length && source !== 'TimeTree' && !p.event.repeat
     && (p.event.date || p.date || ymd(new Date())) <= ymd(new Date());

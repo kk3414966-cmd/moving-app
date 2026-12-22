@@ -10,6 +10,7 @@ export const initCalendar = ctx => { C = ctx; };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => '$' + Math.round(+n || 0).toLocaleString('zh-TW');
+const moneyTxt = money; // saveEvent 裡 money 是別的意思
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 const today = () => ymd(new Date());
 const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return ymd(x); };
@@ -183,7 +184,7 @@ export function openDay(date, keepPick) {
     <h4 class="day-sec">行程</h4>
     ${evs.map(({ rec: e }) => `<div class="trow ${isLate(e) ? 'late' : ''}" data-c-ev="${e.id}">
       <span class="tt-time">${timeText(e).replace(' - ', '<br>')}</span><span class="bar" style="background:${colorOf(e)}"></span>
-      <span class="tt-title">${esc(evTitle(e))}${e.type === 'job' ? `<small>${e.done ? '實收 ' + money(e.amount) : isLate(e) ? '還沒記收入' : '未完成'}</small>` : ''}</span></div>`).join('') || '<p class="muted center">沒有行程</p>'}
+      <span class="tt-title">${esc(evTitle(e))}${e.type === 'job' || e.done ? `<small>${e.done ? '實收 ' + money(e.amount) : isLate(e) ? '還沒記收入' : '未完成'}</small>` : ''}</span></div>`).join('') || '<p class="muted center">沒有行程</p>'}
     ${sec('收入', inc, ` <b class="g">+${money(tot(inc))}</b>`)}
     ${sec('支出', exp, ` <b class="r">−${money(tot(exp))}</b>`)}
     ${sec('繳卡費', trf, '')}
@@ -262,13 +263,18 @@ async function markDone(id) {
   C.toast('已標記完成'); openEvent(id); C.render();
 }
 
+// 標題最前面的金額（$5000、舊暗碼 9-5）：跟「實收金額」欄位是同一個東西，改哪邊都一樣
+const AMT_HEAD = /^\s*(?:\+?\s*\$\s*([\d,]+)|\d+[-_]\d+(?!\d)(?=\s))\s*/;
+const stripAmt = s => String(s || '').replace(AMT_HEAD, '');
+const headAmt = s => { const m = String(s || '').match(AMT_HEAD); return m && m[1] ? +m[1].replace(/,/g, '') : 0; };
+
 // ================= 新增／修改畫面（行程、支出、收入、繳卡費都用這一個）=================
 // 最上面四顆按鈕切換；行程才有的（全天、結束、重複、客源、標籤）和記帳才有的（金額、分類、付款、公私）照選的顯示
 const KINDS = [['event', '行程'], ['expense', '支出'], ['income', '收入'], ['transfer', '繳卡費']];
 export function openForm(id, date, copyFrom, txId) {
   const tx0 = txId ? db.get('transactions', txId) : null;
   if (txId && !tx0) return;
-  const src = id ? db.get('events', id) : copyFrom ? { ...db.get('events', copyFrom), done: false, amount: 0 } : null;
+  const src = id ? db.get('events', id) : copyFrom ? (o => ({ ...o, done: false, amount: 0, title: stripAmt(o.title) }))(db.get('events', copyFrom)) : null; // 複製：不帶金額，才不會多記一次收入
   const e = src || (tx0 ? { title: tx0.note || tx0.category || '', date: tx0.date, time: tx0.time || '', note: tx0.memo || '' }
     : { title: '', date: date || C.state.selDay || today(), allDay: false, time: '', endTime: '', label: L.autoLabels().note, repeat: '', note: '' });
   const kind0 = tx0 ? tx0.type : 'event';
@@ -285,9 +291,10 @@ export function openForm(id, date, copyFrom, txId) {
   const editing = id || txId;
   C.openModal(`<form id="evform" data-id="${id || ''}" data-tx="${txId || ''}">
     <div class="sheet-head"><button type="button" data-close>取消</button><b>${editing ? '修改' : '新增'}</b><button type="submit" class="primary">保存</button></div>
-    <div class="seg-pick">${KINDS.map(([v, t]) => `<label class="sp sp-${v}"><input type="radio" name="kind" value="${v}" ${kind0 === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+    <div class="seg-pick ${id ? 'hide' : ''}">${KINDS.map(([v, t]) => `<label class="sp sp-${v}"><input type="radio" name="kind" value="${v}" ${kind0 === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
     <label class="amt-big mo"><span>$</span><input name="amount" type="number" inputmode="numeric" value="${tx0 ? esc(tx0.amount) : ''}" placeholder="0"></label>
     <textarea name="title" class="f-title" rows="1" enterkeyhint="enter" autocomplete="off">${esc(e.title)}</textarea>
+    <div class="f-row ev amt-ev"><span>實收金額</span><div><b>$</b><input name="evAmt" type="number" inputmode="numeric" min="0" placeholder="做完再填" value="${src ? (src.done && +src.amount) || headAmt(src.title) || '' : ''}"></div></div>
     ${job ? `<button type="button" class="link-card mo" data-ev="${job.id}">🚚 這筆是工作「${esc(evTitle(job))}」的收入 › 打開行程</button>` : ''}
     <div class="f-row ev"><span>全天</span><label class="switch"><input type="checkbox" name="allDay" ${allDay ? 'checked' : ''}><i></i></label></div>
     <div class="f-row"><span id="start-l">開始</span><div><input type="date" name="date" value="${e.date}"><span class="tp tm" data-tp="time" data-v="${startT}"></span></div></div>
@@ -304,7 +311,7 @@ export function openForm(id, date, copyFrom, txId) {
       <label class="check"><input type="checkbox" name="syncRule" checked> 以後抓到這種${tx0.type === 'income' ? '收入' : '消費'}，自動用這個分類和公私</label></div>` : ''}
     <div class="f-row mo"><span id="acc-l">付款</span><select name="account">${opt(accs, tx0 ? (tx0.type === 'transfer' ? tx0.to : tx0.account || '現金') : (L.isCard(db.settings().defaultAccount) ? db.settings().defaultAccount : '現金'))}</select></div>
     <div class="f-row col"><span>備註</span><textarea name="note" rows="4" placeholder="備註">${esc(e.note || '')}</textarea></div>
-    <p class="muted ev">工作完成：在標題最前面加上 $金額（例：$3000 03.西區北區0.3 nam 賴），按保存就會記收入。</p>
+    <p class="muted ev">做完填「實收金額」按保存，就會記收入，行程會留在行事曆上。（在標題最前面打 $3000 也一樣）</p>
     ${id ? `<div class="row ev"><button type="button" data-c-dup="${id}">複製行程</button><button type="button" data-c-copy="${id}">複製文字</button></div>` : ''}
     ${id ? `<button type="button" class="danger wide" data-c-del="${id}">刪除這筆</button>` : txId ? '<button type="button" class="danger wide" data-tx-del>刪除這筆</button>' : ''}
   </form>`);
@@ -353,6 +360,9 @@ export function openForm(id, date, copyFrom, txId) {
   const growTitle = () => { f.title.style.height = 'auto'; f.title.style.height = Math.min(f.title.scrollHeight, 140) + 'px'; };
   f.title.addEventListener('input', growTitle); growTitle();
   f.title.addEventListener('input', () => guess());
+  // 實收金額 ⇄ 標題最前面的 $金額，兩邊同步
+  f.evAmt.addEventListener('input', () => { const v = +f.evAmt.value || 0; f.title.value = (v ? `$${v} ` : '') + stripAmt(f.title.value); growTitle(); });
+  f.title.addEventListener('input', () => { if (kind() === 'event') f.evAmt.value = headAmt(f.title.value) || ''; });
   const dt = (d, t) => `${d}T${t || '00:00'}`;
   const setEnd = o => { f.endDate.value = o.date; setTp(f.querySelector('[data-tp=endTime]'), o.time); };
   const fixEnd = () => { // 開始改了：沒特別設定結束就跟著＝開始後一小時；結束比開始早也一律改回開始後一小時
@@ -388,6 +398,8 @@ export function openForm(id, date, copyFrom, txId) {
   f.addEventListener('change', ev => {
     const n = ev.target.name;
     if (n === 'kind') {
+      // 收入改成行程：金額一起帶過去，不會弄丟
+      if (tx0?.type === 'income' && kind() === 'event' && !headAmt(f.title.value)) { f.evAmt.value = f.amount.value; f.evAmt.dispatchEvent(new Event('input')); }
       fillCats(); sync();
       if (!bizTouched && ['expense', 'income'].includes(kind())) setBiz(L.bizFor({ type: kk(), category: f.category.value, work: L.catOf(f.category.value)?.work }, f.date.value) || '私');
       guess(); showSync();
@@ -414,7 +426,6 @@ export function openForm(id, date, copyFrom, txId) {
     // ---- 記帳（支出、收入、繳卡費）----
     const amount = +d.amount || 0;
     if (!amount) return C.toast('請輸入金額');
-    if (id && db.all('transactions').some(x => x.eventId === id) && !confirm('這個行程會改成一筆記帳，原本連在行程上的收支會一起刪掉，確定嗎？')) return;
     const tx = { type: d.kind, amount, note: d.title.trim(), date: d.date, time: timeTouched ? d.time : (tx0?.time || ''), memo: d.note };
     let msg = '已保存';
     if (d.kind === 'transfer') Object.assign(tx, { to: d.account, from: '銀行戶頭', category: '繳卡費', account: '', biz: '' });
@@ -433,10 +444,6 @@ export function openForm(id, date, copyFrom, txId) {
     }
     if (tx0) await db.update('transactions', txId, tx);
     else await db.add('transactions', { ...tx, source: '手動' });
-    if (id) { // 原本是行程，改成記帳
-      for (const x of db.all('transactions').filter(x => x.eventId === id)) await db.remove('transactions', x.id);
-      await db.remove('events', id);
-    }
     C.toast(msg); C.state.selDay = tx.date; C.closeModal(); C.render();
   };
   async function saveEvent(d) {
@@ -456,35 +463,42 @@ export function openForm(id, date, copyFrom, txId) {
       const j = p.event;
       Object.assign(rec, { type: 'job', codeRaw: j.codeRaw, truck: j.truck, services: j.services, route: j.route, from: j.from, to: j.to, fromFloor: j.fromFloor, toFloor: j.toFloor, client: j.client, contact: j.contact });
       if (j.done) Object.assign(rec, { done: true, amount: j.amount });
-    } else rec.type = 'event';
-    // 不是工作、標題有金額（-$1000 幫手、+$2000 紅包、$800 希塔）：今天和以前的直接存成收支，不放在行程
+    } else if (src?.type === 'job' && /\d/.test(rec.title) && !/^休/.test(rec.title)) rec.type = 'job'; // 本來就是工作，標題改得認不出代號也還是工作
+    else rec.type = 'event';
+    // 【規則】已經在行事曆上的行程，填了金額也永遠留著，錢連在行程底下。
+    // 只有「新打的一筆」不是工作、有金額（-$1000 幫手、+$2000 紅包、$800 希塔）：今天和以前的直接存成收支，不放在行程
     // （未來的還是放行程，官網才會擋那個時段）
-    if (rec.type !== 'job' && p?.txs?.length && rec.date <= today() && !rec.repeat) {
+    if (!id && !tx0 && rec.type !== 'job' && p?.txs?.length && rec.date <= today() && !rec.repeat) {
       for (const t of p.txs) {
         const { matchJob, ...tx } = t;
         const row = { ...tx, date: rec.date, time: rec.time || '', source: '手動', raw: flat, account: tx.account || '現金', memo: rec.note || '' };
         row.biz = L.bizFor(row, rec.date);
         await db.add('transactions', row);
       }
-      if (id) { for (const x of db.all('transactions').filter(x => x.eventId === id)) await db.remove('transactions', x.id); await db.remove('events', id); }
-      if (tx0) await db.remove('transactions', txId);
       C.toast('這是收支，已存到收入／支出（不放在行程）'); C.state.selDay = rec.date; C.closeModal(); C.render(); return;
     }
-    const evId =id ? (await db.update('events', id, rec)).id : (await db.add('events', { done: false, amount: 0, ...rec, source: '手動' })).id;
-    if (tx0) await db.remove('transactions', txId); // 原本是記帳，改成行程
-    // 標題有金額（$3000、-$500 幫手…）→ 統計跟著改：這個行程底下的收支重新產生
-    const linked = db.all('transactions').filter(x => x.eventId === evId);
+    const inTx = p?.txs?.find(t => t.type === 'income');
+    const undone = !inTx && src?.done && !copyFrom && AMT_HEAD.test(src.title || ''); // 把金額清掉＝改回未完成
+    if (inTx) Object.assign(rec, { done: true, amount: inTx.amount });
+    else if (undone) Object.assign(rec, { done: false, amount: 0 });
+    const evId = id ? (await db.update('events', id, rec)).id : (await db.add('events', { done: false, amount: 0, ...rec, source: '手動' })).id;
+    // 標題有金額 → 統計跟著改。本來就連著的那筆直接改金額，自己選過的付款方式、分類、公私都保留
+    const pool = db.all('transactions').filter(x => x.eventId === evId || (tx0 && x.id === txId));
     const money = p?.txs?.length ? p.txs : null;
-    if (money) {
-      for (const x of linked) await db.remove('transactions', x.id);
-      for (const t of money) {
+    if (money || undone || tx0) {
+      for (const t of money || []) {
         const { matchJob, ...tx } = t;
-        const row = { ...tx, date: rec.date, time: rec.time || '', eventId: evId, source: '手動', raw: flat, account: tx.account || '現金' };
+        const i = pool.findIndex(x => x.type === tx.type), old = i < 0 ? null : pool.splice(i, 1)[0];
+        const base = { amount: tx.amount, note: tx.note, date: rec.date, time: rec.time || '', eventId: evId, raw: flat };
+        if (old && old.id !== txId) { await db.update('transactions', old.id, base); continue; }
+        const row = { ...tx, ...base, source: '手動', account: old?.account || tx.account || '現金' };
+        if (tx.type === 'income' && row.category === '其他收入' && L.isWorkEvent(rec)) Object.assign(row, { category: '搬家', work: true });
         row.biz = L.bizFor(row, rec.date);
-        await db.add('transactions', row);
+        if (old) await db.update('transactions', old.id, row); else await db.add('transactions', row);
       }
-    } else for (const x of linked) if (x.date !== rec.date) await db.update('transactions', x.id, { date: rec.date });
-    C.toast(money ? '已保存，統計已更新' : '已保存'); C.state.selDay = rec.date; C.closeModal(); C.render();
+      for (const x of pool) await db.remove('transactions', x.id);
+    } else for (const x of pool) if (x.date !== rec.date) await db.update('transactions', x.id, { date: rec.date });
+    C.toast(inTx ? `已完成，實收 ${moneyTxt(inTx.amount)}，行程留在行事曆` : undone ? '已改回未完成，收入已拿掉' : '已保存'); C.state.selDay = rec.date; C.closeModal(); C.render();
   }
 }
 

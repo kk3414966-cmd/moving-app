@@ -502,3 +502,7 @@ button.sm { padding: 3px 10px; font-size: 13px; white-space: nowrap; }
 #modal-body .seg-pick:has(.sp-btn) { display: flex; gap: 8px; }
 .wdate .tt-sum { position: static; display: flex; flex-direction: column; align-items: center; margin-top: 4px; font-size: 10px; line-height: 12px; }
 .wdate { min-width: 52px; } .wdate .tt-sum { white-space: nowrap; }
+
+/* 行程表單：實收金額 */
+.amt-ev>div{display:flex;align-items:center;gap:4px}
+.amt-ev input{width:130px;text-align:right;font-weight:700;font-size:18px}
