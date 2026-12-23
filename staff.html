@@ -65,7 +65,8 @@ main { padding: 6px 0 40px; max-width: 1100px; margin: 0 auto; }
 .job dl { display: grid; grid-template-columns: 72px 1fr; gap: 4px 8px; margin: 8px 0; font-size: 15px; }
 .job dt { color: var(--muted); } .job dd { margin: 0; }
 .job a.nav { display: inline-block; margin-top: 2px; font-size: 14px; color: var(--blue); }
-.note { white-space: pre-wrap; background: #fff8dc; border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 15px; }
+.items { white-space: normal; background: #eef4ff; border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 15px; }
+.note { white-space: normal; background: #fff8dc; border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 15px; }
 .paybox { background: #eaf6ef; border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 14px; color: #245c3a; }
 .paybox b { font-size: 18px; color: var(--green); }
 .acts { display: flex; gap: 8px; margin-top: 8px; }
@@ -109,7 +110,10 @@ main { padding: 6px 0 40px; max-width: 1100px; margin: 0 auto; }
 <script type="module">
 import { firebaseConfig } from './config.js';
 
-const qs = new URLSearchParams(location.search), token = qs.get('t') || '', LOCAL = qs.has('local');
+// 代碼記在手機裡：從主畫面圖示打開（網址沒有代碼）也找得到自己的工作
+const qs = new URLSearchParams(location.search), LOCAL = qs.has('local');
+const token = qs.get('t') || (() => { try { return localStorage.getItem('staffToken') || ''; } catch { return ''; } })();
+try { if (qs.get('t') && !LOCAL) localStorage.setItem('staffToken', qs.get('t')); } catch {}
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -247,7 +251,8 @@ function jobHtml(j) {
       ${j.client ? `<dt>客人</dt><dd>${esc(j.client)}</dd>` : ''}
       ${j.mates.length ? `<dt>一起去</dt><dd>${esc(j.mates.join('、'))}</dd>` : ''}
     </dl>
-    ${j.note ? `<div class="note">${esc(j.note)}</div>` : ''}
+    ${j.items ? `<div class="items"><b>📦 物品</b><br>${esc(j.items).replace(/\n/g, '<br>')}</div>` : ''}
+    ${j.note ? `<div class="note"><b>⚠ 注意事項</b><br>${esc(j.note).replace(/\n/g, '<br>')}</div>` : ''}
     ${stepsHtml(j, a)}
     ${payHtml(j, a)}
   </div>`;

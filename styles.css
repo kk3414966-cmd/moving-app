@@ -611,3 +611,25 @@ button.sm { padding: 5px 10px; font-size: 14px; }
 .ph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .ph-grid a { display: block; text-decoration: none; color: var(--muted); font-size: 12px; text-align: center; }
 .ph-grid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+
+/* ===== 工作單（老闆也是人力）===== */
+.wo-info { display: grid; gap: 4px; background: #f7f9fc; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.wo-info div { display: flex; gap: 10px; } .wo-info span { color: var(--muted); width: 3em; flex: none; }
+.crew label > small.muted { font-weight: 400; }
+.crew label .sm[data-s-autonote] { margin-left: 6px; padding: 2px 8px; font-size: 13px; }
+.wo-pay { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.wo-pay > span { color: var(--muted); margin-right: 4px; }
+.chip-r { display: inline-flex; } .chip-r input { display: none; }
+.chip-r span { border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 14px; background: #fff; cursor: pointer; }
+.chip-r input:checked + span { background: var(--navy); color: #fff; border-color: var(--navy); }
+.my-punch { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin: 8px 0; background: #fff; }
+.my-punch .pk { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed var(--line); color: var(--muted); }
+.my-punch .pk:first-of-type { border-top: 0; } .my-punch .pk.ok { color: var(--green); }
+.my-punch .pk > span:first-child { width: 18px; text-align: center; } .my-punch .tk-r { margin-left: auto; }
+.my-punch .primary.wide { margin-top: 8px; font-size: 18px; padding: 12px; }
+.ph-btn { border: 1px solid var(--line); border-radius: 9px; padding: 4px 10px; font-size: 14px; color: var(--navy); background: #fff; cursor: pointer; white-space: nowrap; }
+.ph-btn.busy { opacity: .6; pointer-events: none; }
+.pc-big.keep { background: #eef4ff; }
+.who.me { background: #fff4e0; }
+.sj-pay small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+.sj-who .sm { padding: 2px 10px; font-size: 13px; }

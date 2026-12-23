@@ -262,6 +262,14 @@ export async function boardPhotos(token, eid) {
   const snap = await fs.getDocs(fs.query(fs.collection(db, 'staffBoards', token, 'photos'), fs.where('eid', '==', eid)));
   return snap.docs.map(d => d.data()).sort((a, b) => (a.at || '').localeCompare(b.at || ''));
 }
+// 老闆自己在 App 裡打卡拍的照片：跟員工一樣存在自己那份 staffBoards/{代碼}/photos
+export async function addBoardPhoto(token, p) {
+  if (mode === 'local') {
+    const PK = 'moving-staff-photos', all = JSON.parse(localStorage.getItem(PK) || '{}'); (all[token] ||= []).push(p);
+    return localStorage.setItem(PK, JSON.stringify(all));
+  }
+  await fs.addDoc(fs.collection(db, 'staffBoards', token, 'photos'), p);
+}
 export async function boardDelete(token) {
   boardCache.delete(token);
   if (mode === 'local') return saveBoardsLocal();
