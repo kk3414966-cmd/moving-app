@@ -256,8 +256,8 @@ export async function saveCrew(box, quiet) {
   await db.update('events', id, { crew, meIn, km, extraCost, needHelp, fromAddr, toAddr, staffNote, jobItems, payWay });
   publishSoon(500);
   if (quiet) return;
-  C.toast(needHelp && missing(db.get('events', id)) ? '已儲存，助手頁會跳出這趟工作' : unassigned(db.get('events', id)) ? '已儲存（這趟還沒派人）' : '工作單已儲存');
-  refreshBox(id);
+  C.toast(needHelp && missing(db.get('events', id)) ? '已儲存，助手頁會跳出這趟工作' : unassigned(db.get('events', id)) ? '已儲存（這趟還沒派人）' : '已儲存');
+  openCrew(id); // 存好回到工作單
 }
 // 只更新派工這一塊，上面其他內容不動
 function refreshBox(id) {
@@ -489,19 +489,18 @@ async function writeMyAck(eid, a) {
   await db.setBoard(st.token, { ownerUid: db.uidOf() || 'local', name: '我', role: 'owner', json: b.json || '[]', open: b.open || '[]', acks: { ...(b.acks || {}), [eid]: a } });
 }
 const PUNCH = [['depart', '🚗 出發'], ['start', '📍 抵達'], ['end', '✅ 完成']];
+// 我的打卡：一顆大按鈕（出發 → 抵達 → 完成），按過的時間寫在上面一行；照片兩顆小按鈕
 export function myPunchHtml(e) {
   if (!meChecked(e)) return '';
   const a = ackOf(ME(), e.id), ph = a.photos || {}, next = PUNCH.find(([k]) => !a[k]);
-  const step = (ok, txt, right = '') => `<div class="pk ${ok ? 'ok' : ''}"><span>${ok ? '✔' : '○'}</span><span>${txt}</span><span class="tk-r">${right}</span></div>`;
-  const photo = (k, t) => `<label class="ph-btn sm">📷 ${t}${ph[k] ? `（${ph[k]}）` : ''}<input type="file" accept="image/*" capture="environment" multiple hidden data-s-myphoto="${k}" data-eid="${e.id}"></label>`;
-  return `<div class="my-punch" data-s-mypunch="${e.id}"><h4 class="pane-h">🕘 我的打卡</h4>
-    ${step(a.depart, '出發', a.depart ? hhmm(a.depart) : '')}
-    ${step(a.start, '抵達', a.start ? hhmm(a.start) + (lateMin(e, a.start) > 0 ? `　<b class="late">晚到 ${lateMin(e, a.start)} 分</b>` : '') : '')}
-    ${step(ph.before, '搬前照片', photo('before', '拍照'))}
-    ${step(ph.after, '搬完照片', photo('after', '拍照'))}
-    ${step(a.end, '完成', a.end ? hhmm(a.end) : '')}
-    ${next ? `<button type="button" class="primary wide" data-s-punch="${next[0]}" data-eid="${e.id}">${next[1]}</button><p class="muted center">按下去會記下時間和你現在的位置</p>` : ''}
-    ${ph.before || ph.after ? `<button type="button" class="sm" data-s-photos="${ME_ID}" data-eid="${e.id}">看照片</button>` : ''}
+  if (e.done && !a.depart && !ph.before && !ph.after) return ''; // 以前做完、沒打過卡的，不顯示
+  const late = lateMin(e, a.start);
+  const done = PUNCH.filter(([k]) => a[k]).map(([k, t]) => `${t.slice(3)} ${hhmm(a[k])}`).join('　') + (late > 5 ? `　<b class="late">晚 ${late} 分</b>` : '');
+  const photo = (k, t) => `<label class="ph-btn">📷 ${t}${ph[k] ? ` ${ph[k]}` : ''}<input type="file" accept="image/*" capture="environment" multiple hidden data-s-myphoto="${k}" data-eid="${e.id}"></label>`;
+  return `<div class="my-punch" data-s-mypunch="${e.id}">
+    ${done ? `<p class="mp-done">${done}</p>` : ''}
+    ${next && !e.done ? `<button type="button" class="primary wide mp-go" data-s-punch="${next[0]}" data-eid="${e.id}">${next[1]}</button>` : ''}
+    <div class="mp-ph">${photo('before', '搬前')}${photo('after', '搬完')}${ph.before || ph.after ? `<button type="button" class="sm" data-s-photos="${ME_ID}" data-eid="${e.id}">看照片</button>` : ''}</div>
   </div>`;
 }
 const refreshPunch = eid => { const el = document.querySelector(`[data-s-mypunch="${eid}"]`), e = db.get('events', eid); if (el && e) el.outerHTML = myPunchHtml(e); };
@@ -541,55 +540,93 @@ const wd = d => { const x = new Date(d + 'T00:00:00'); return `${x.getMonth() + 
 const routeOf = e => [e.from, e.to && e.to !== e.from ? e.to : ''].filter(Boolean).join(' → ') || evName(e);
 // 這趟還要處理的：還沒派人、還缺人手、派了員工但他還沒看
 const needsWork = e => unassigned(e) || missing(e) > 0 || staffList().some(st => (e.crew || []).some(c => c.sid === st.id) && !ackOf(st, e.id).got);
-function jobCard(e) {
-  const crew = (e.crew || []).map(c => staffById(c.sid)).filter(Boolean), miss = missing(e), none = unassigned(e);
-  const yes = miss ? staffList().filter(st => !crew.includes(st) && wantOf(st, e.id) === 'yes') : [];
-  const me = meChecked(e) ? [ME()] : [];
-  const who = [...me, ...crew].map(st => `<span class="who ${st.id === ME_ID ? 'me' : ''}">${esc(st.name)} ${ackIcon(st, e.id)}</span>`).join('');
-  const pay = e.done ? (e.payWay === 'transfer' ? '🏦 轉帳' : e.payWay === 'unpaid' ? '<b class="late">⏳ 還沒收</b>' : '💵 現金') : '';
-  return `<div class="sj ${miss || none ? 'need' : ''}" data-s-job="${e.id}">
-    <div class="sj-date"><b>${wd(e.date)}</b><small>${e.allDay || !e.time ? '全天' : e.time}</small></div>
-    <div class="sj-main"><div class="sj-route">${esc(routeOf(e))}</div>
-      <div class="sj-who">${who}${none ? `<span class="miss">還沒派人</span><button type="button" class="sm" data-s-mego="${e.id}">我去</button>` : ''}${miss ? `<span class="miss">🙋 缺 ${miss} 人</span>` : ''}${yes.length ? `<span class="yes">✋ ${yes.map(s => esc(s.name)).join('、')} 說可以</span>` : ''}</div></div>
-    <div class="sj-pay">${e.done ? `${money(e.amount)}<small>${pay}</small>` : ''}<span>›</span></div></div>`;
+// 一趟工作現在走到哪：每個人打卡最快的那一步
+const STEP_TXT = [['end', '已完成'], ['start', '已抵達'], ['depart', '已出發'], ['got', '已收到']];
+function statusOf(e) {
+  if (e.done) return e.payWay === 'unpaid' ? ['還沒收錢', 'warn'] : ['完成', 'ok'];
+  if (unassigned(e)) return ['還沒派人', 'warn'];
+  if (missing(e) > 0) return [`缺 ${missing(e)} 人`, 'warn'];
+  const people = peopleOf(e);
+  for (const [k, t] of STEP_TXT) if (people.some(st => ackOf(st, e.id)[k])) return [t, k === 'got' ? '' : 'ok'];
+  return ['', ''];
+}
+const peopleOf = e => [...(meChecked(e) ? [ME()] : []), ...(e.crew || []).map(c => staffById(c.sid)).filter(Boolean)];
+// 清單的一行：時間 地點　狀態 ／ 誰去（還沒派人：我去、找人）
+function jobRow(e, showDate) {
+  const [st, cls] = statusOf(e), who = peopleOf(e).map(s => s.name).join('、');
+  return `<div class="jr" data-s-job="${e.id}">
+    <div class="jr-top"><b>${showDate ? wd(e.date) + ' ' : ''}${e.allDay || !e.time ? '' : e.time + ' '}${esc(routeOf(e))}</b><span class="jr-st ${cls}">${st}</span></div>
+    ${unassigned(e) ? `<div class="jr-act"><button type="button" class="sm" data-s-mego="${e.id}">我去</button><button type="button" class="sm" data-s-edit="crew" data-eid="${e.id}">找人</button></div>`
+      : `<div class="jr-who">${esc(who)}${e.done ? `<span>${money(e.amount)}</span>` : ''}</div>`}</div>`;
 }
 export function staffView() {
-  const t = today(), mon = ym(t);
+  const t = today(), tm = addDays(t, 1), mon = ym(t);
   const jobs = db.all('events').filter(e => e.type === 'job');
-  const pick = jobsFilter === 'done' ? jobs.filter(e => ym(e.date) === mon && (e.done || e.date < t)).sort((a, b) => b.date.localeCompare(a.date))
-    : jobs.filter(e => !e.done && e.date >= t && (jobsFilter === 'all' || needsWork(e))).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 60);
-  const noneN = jobs.filter(unassigned).length, needN = jobs.filter(e => !e.done && e.date >= t && missing(e) > 0).length;
-  const unpaidN = jobs.filter(e => e.done && e.payWay === 'unpaid').length;
-  // 今天：今天（和昨天還沒完成）的工作，列出每個人（包含我）的打卡紀錄
-  const live = jobs.filter(e => e.date === t || (e.date === addDays(t, -1) && !e.done))
-    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
-  const liveRow = (e, st) => trackHtml(e, st) || `<div class="track"><b>${esc(st.name)}</b> <span class="muted">${st.id === ME_ID ? '還沒打卡' : ackOf(st, e.id).got ? '👍 已收到，還沒出發' : '⏳ 還沒看'}</span></div>`;
+  const byTime = (a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''));
+  const group = (title, list, showDate) => list.length ? `<p class="jr-h">${title}</p>${list.map(e => jobRow(e, showDate)).join('')}` : '';
+  let body;
+  if (jobsFilter === 'done') {
+    const list = jobs.filter(e => ym(e.date) === mon && (e.done || e.date < t)).sort((a, b) => b.date.localeCompare(a.date) || byTime(b, a));
+    body = group(`${+mon.slice(5)} 月做完的`, list, true) || '<p class="muted center">這個月還沒有做完的工作</p>';
+  } else {
+    const todayL = jobs.filter(e => e.date === t || (e.date < t && e.date >= addDays(t, -3) && !e.done)).sort(byTime);
+    const tmL = jobs.filter(e => e.date === tm).sort(byTime);
+    const later = jobs.filter(e => e.date > tm && !e.done).sort(byTime).slice(0, 40);
+    body = group(`今天 ${wd(t)}`, todayL, false) + group(`明天 ${wd(tm)}`, tmL, false) + group('之後', later, true)
+      || '<p class="muted center">接下來沒有工作</p>';
+  }
   setTimeout(checkGeo, 0);
   return `<div class="sv">
-  <div class="sv-head"><h2>👷 工作單</h2><button type="button" data-s-editor>⚙ 管理員工</button></div>
-  ${noneN ? `<div class="sv-alert">📋 有 <b>${noneN}</b> 趟工作還沒派人（你自己去也要勾）</div>` : ''}
-  ${needN ? `<div class="sv-alert">🙋 有 <b>${needN}</b> 趟工作還缺人手</div>` : ''}
-  ${unpaidN ? `<div class="sv-alert">💰 有 <b>${unpaidN}</b> 趟做完還沒收錢</div>` : ''}
-  ${live.length ? `<h3 class="sv-h">📍 今天</h3>${live.map(e => { const people = [...(meChecked(e) ? [ME()] : []), ...(e.crew || []).map(c => staffById(c.sid)).filter(Boolean)];
-    return `<div class="live"><div class="live-h" data-s-job="${e.id}"><b>${e.allDay || !e.time ? '全天' : e.time}　${esc(routeOf(e))}</b><span>›</span></div>
-      ${people.length ? people.map(st => liveRow(e, st)).join('') : `<div class="track"><span class="miss">還沒派人</span> <button type="button" class="sm" data-s-mego="${e.id}">我去</button></div>`}</div>`; }).join('')}` : ''}
-  <div class="cal-show">${JF.map(([k, n]) => `<button type="button" data-s-jobs="${k}" class="${jobsFilter === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-  <div class="sj-list">${pick.map(jobCard).join('') || `<p class="muted center">${jobsFilter === 'todo' ? '都派好了 👍（要看全部，點「接下來全部」）' : '沒有工作'}</p>`}</div>
-  <p class="muted">👍 收到　🚚 抵達　✅ 完成　⏳ 還沒看</p>
-  <h3 class="sv-h">💰 薪資表</h3>
-  <div class="sv-pay">${payrollHtml(payMonth)}</div>
+  <div class="sv-head"><h2>工作</h2><span class="sv-tools"><button type="button" class="sm" data-s-payroll>💰 薪資</button><button type="button" class="sm" data-s-editor aria-label="管理員工">⚙</button></span></div>
+  <div class="jr-list">${body}</div>
+  <p class="center"><button type="button" class="link" data-s-jobs="${jobsFilter === 'done' ? 'todo' : 'done'}">${jobsFilter === 'done' ? '‹ 回接下來的工作' : '看這個月做完的 ›'}</button></p>
   </div>`;
 }
-// 點一趟工作：工作單（內容、誰去、薪水）＋ 我的打卡 ＋ 員工的打卡紀錄
+// 點一趟工作：先看乾淨的工作單；修改、換人、薪水收在下面
 export function openCrew(id) {
   const e = db.get('events', id); if (!e) return;
-  C.openModal(`${C.modalHead(`${wd(e.date)} ${e.allDay || !e.time ? '' : e.time}`)}
-    <h3 class="ev-title">${esc(evName(e))}</h3>
-    <p class="muted">${esc(routeOf(e))}${e.done ? `｜實收 ${money(e.amount)}` : ''}</p>
+  const nav = a => a ? ` <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a)}" target="_blank" rel="noopener">導航</a>` : '';
+  const fl = f => f === '' || f == null ? '' : +f === 0 ? '（電梯）' : `（${f} 樓樓梯）`;
+  const fa = fromAddrOf(e), ta = toAddrOf(e), items = itemsOf(e), crew = (e.crew || []).map(c => staffById(c.sid)).filter(Boolean);
+  const line = (icon, html) => html ? `<div class="wv-l"><span>${icon}</span><div>${html}</div></div>` : '';
+  C.openModal(`${C.modalHead(`${wd(e.date)} ${e.allDay || !e.time ? '全天' : e.time + (e.endTime ? '–' + e.endTime : '')}`)}
+    <div class="wv">
+    <h3 class="wv-route">${esc(routeOf(e))}</h3>
+    ${line('📍', fa ? `搬出：${esc(fa)}${fl(e.fromFloor)}${nav(fa)}` : e.from ? `搬出：${esc(e.from)}${fl(e.fromFloor)}` : '')}
+    ${line('📍', ta ? `搬入：${esc(ta)}${fl(e.toFloor)}${nav(ta)}` : e.to ? `搬入：${esc(e.to)}${fl(e.toFloor)}` : '')}
+    ${line('📦', items ? esc(items).replace(/\n/g, '、') : '')}
+    ${e.staffNote ? `<div class="wv-note">⚠ ${esc(e.staffNote).replace(/\n/g, '<br>')}</div>` : ''}
+    ${line('👷', peopleOf(e).length ? esc(peopleOf(e).map(s => s.name).join('、')) : '<b class="late">還沒派人</b>')}
+    ${e.done ? line('💰', `實收 ${money(e.amount)}${e.payWay ? '　' + PAYWAY[e.payWay] : ''}`) : ''}
     ${myPunchHtml(e)}
-    ${(e.crew || []).map(c => staffById(c.sid)).filter(Boolean).map(st => trackHtml(e, st)).join('')}
-    ${crewHtml(e)}`);
-  initBox(); checkGeo();
+    ${crew.map(st => staffLine(e, st)).join('')}
+    <div class="wv-more">
+      <button type="button" data-s-edit="order" data-eid="${e.id}">✏️ 修改</button>
+      <button type="button" data-s-edit="crew" data-eid="${e.id}">👷 換人</button>
+      <button type="button" data-s-edit="pay" data-eid="${e.id}">💰 這趟薪水</button>
+    </div></div>`);
+  checkGeo();
+}
+// 修改／換人／薪水：同一張表，只露出要的那一塊
+const EDIT_T = { order: '✏️ 修改工作單', crew: '👷 誰去', pay: '💰 這趟薪水' };
+function openEdit(id, part) {
+  const e = db.get('events', id); if (!e) return;
+  C.openModal(`${C.modalHead(EDIT_T[part])}<p class="muted">${wd(e.date)} ${esc(routeOf(e))}</p>
+    <div class="edit-${part}">${crewHtml(e)}</div>
+    <button type="button" class="wide" data-s-job="${id}">‹ 回工作單</button>`);
+  initBox();
+}
+// 員工在工作單上的一行：走到哪一步、晚到、位置、照片、回報收款
+function staffLine(e, st) {
+  const a = ackOf(st, e.id), loc = a.loc || {}, ph = a.photos || {}, late = lateMin(e, a.start);
+  const step = a.end ? `完成 ${hhmm(a.end)}` : a.start ? `抵達 ${hhmm(a.start)}` : a.depart ? `出發 ${hhmm(a.depart)}` : a.got ? '已收到' : '還沒看';
+  const where = loc.start || loc.depart;
+  return `<div class="wv-staff"><b>${esc(st.name)}</b><span>${step}${late > 5 ? ` <b class="late">晚 ${late} 分</b>` : ''}</span>
+    ${where ? `<a href="${mapLink(where)}" target="_blank" rel="noopener">位置</a>` : ''}
+    ${loc.start && fromAddrOf(e) ? `<span data-s-geo="${loc.start.lat},${loc.start.lng}" data-addr="${esc(fromAddrOf(e))}"></span>` : ''}
+    ${ph.before || ph.after ? `<button type="button" class="sm" data-s-photos="${st.id}" data-eid="${e.id}">照片 ${(ph.before || 0) + (ph.after || 0)}</button>` : ''}
+    ${a.cash && !e.done ? `<button type="button" class="sm primary" data-s-cashok="${st.id}" data-eid="${e.id}">收 ${money(a.cash)}，確認</button>` : ''}
+    ${!a.got ? `<button type="button" class="sm" data-s-line="${st.id}" data-eid="${e.id}">傳賴</button>` : ''}</div>`;
 }
 const evName = e => e.title || [e.route, e.client].filter(Boolean).join(' ');
 function exportPayroll() {
@@ -604,12 +641,13 @@ function exportPayroll() {
 
 // ================= 按鈕 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-mego],[data-s-punch],[data-s-autonote],[data-s-job],[data-s-jobs],[data-s-xls],[data-s-photos],[data-s-cashok]');
+  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-mego],[data-s-punch],[data-s-edit],[data-s-autonote],[data-s-job],[data-s-jobs],[data-s-xls],[data-s-photos],[data-s-cashok]');
   if (!t || !C) return;
   const d = t.dataset, box = t.closest('.crew'), e = box ? db.get('events', box.dataset.sEid) : null;
   if (d.sEditor !== undefined) openStaffEditor();
   else if (d.sMego) { ev.stopPropagation(); await db.update('events', d.sMego, { meIn: true }); C.toast('已排我自己去'); publishSoon(500); C.render(); }
   else if (d.sPunch) punch(d.eid, d.sPunch, t);
+  else if (d.sEdit) openEdit(d.eid, d.sEdit);
   else if (d.sAutonote !== undefined) { const ta = box.querySelector('[data-s-note]'), auto = autoNote(e); if (!auto) return C.toast('沒有可以自動整理的內容'); ta.value = ta.value.trim() && !ta.value.includes(auto) ? ta.value.trim() + '\n' + auto : auto; C.toast('已整理，看一下再按儲存'); }
   else if (d.sTake) { box.querySelector(`[data-s-pick="${d.sTake}"]`).checked = true; await saveCrew(box, true); C.toast(`已派 ${staffById(d.sTake)?.name} 去`); refreshBox(box.dataset.sEid); }
   else if (d.sLineall) { await saveCrew(box, true); sendLine(`📣 有工作需要人手：${md(e.date)}${e.time && !e.allDay ? ' ' + e.time : ''} ${e.from || ''}${e.to && e.to !== e.from ? '→' + e.to : ''}，還缺 ${missing(db.get('events', e.id))} 人。\n可以的人打開自己的工作頁按「我可以」。`); }
@@ -621,7 +659,7 @@ document.addEventListener('click', async ev => {
   else if (d.sJobs) { jobsFilter = d.sJobs; C.render(); }
   else if (d.sXls !== undefined) exportPayroll();
   else if (d.sSave !== undefined) saveCrew(box);
-  else if (d.sLine) { const st = staffById(d.sLine); if (st) sendLine(lineText(st, e)); }
+  else if (d.sLine) { const st = staffById(d.sLine); if (st) sendLine(lineText(st, e || db.get('events', d.eid))); }
   else if (d.sCopy) { const st = staffById(d.sCopy); if (st) copy(linkOf(st)); }
   else if (d.sOpen) { const st = staffById(d.sOpen); if (st) { await publish(); window.open(linkOf(st), '_blank'); } }
   else if (d.sDel) {

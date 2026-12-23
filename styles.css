@@ -633,3 +633,28 @@ button.sm { padding: 5px 10px; font-size: 14px; }
 .who.me { background: #fff4e0; }
 .sj-pay small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
 .sj-who .sm { padding: 2px 10px; font-size: 13px; }
+/* ===== 工作（簡化版）===== */
+.sv-tools { display: flex; gap: 6px; }
+.jr-h { margin: 16px 0 6px; font-size: 14px; color: var(--muted); }
+.jr { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
+.jr-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.jr-top b { font-weight: 600; }
+.jr-st { font-size: 14px; color: var(--muted); white-space: nowrap; }
+.jr-st.ok { color: var(--green); } .jr-st.warn { color: var(--orange); font-weight: 600; }
+.jr-who { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); margin-top: 2px; }
+.jr-act { display: flex; gap: 6px; margin-top: 6px; } .jr-act .sm { padding: 3px 14px; font-size: 14px; }
+button.link { border: none; background: none; color: var(--navy); font-size: 14px; }
+.wv-route { font-size: 21px; margin: 0 0 10px; }
+.wv-l { display: flex; gap: 8px; padding: 4px 0; line-height: 1.6; } .wv-l > span { flex: none; }
+.wv-l a { white-space: nowrap; margin-left: 4px; }
+.wv-note { background: #fff4e0; color: #8a4b00; border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.my-punch { border: none; padding: 0; margin: 12px 0 4px; background: none; }
+.mp-done { margin: 0 0 6px; color: var(--green); font-size: 14px; }
+.mp-go { font-size: 20px !important; padding: 14px !important; }
+.mp-ph { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.wv-staff { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.wv-staff a { font-size: 14px; } .wv-staff .sm { padding: 2px 10px; font-size: 13px; }
+.wv-more { display: flex; gap: 6px; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.wv-more button { flex: 1; font-size: 14px; padding: 8px 4px; }
+.edit-order .ev-pane:not([data-pane="order"]), .edit-crew .ev-pane:not([data-pane="crew"]), .edit-pay .ev-pane:not([data-pane="pay"]) { display: none; }
+.edit-order .pane-h, .edit-crew .pane-h, .edit-pay .pane-h { display: none; }
