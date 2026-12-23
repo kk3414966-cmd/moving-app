@@ -288,8 +288,11 @@ export function openForm(id, date, copyFrom, txId) {
   const allDay = !tx0 && (e.allDay || !e.time);
   const startT = e.time || defaultStart(e.date);
   // 結束：有設定就用設定的，沒設定就是開始往後一小時
-  const endO = e.time && e.endTime ? { date: e.endDate || e.date, time: e.endTime } : plusHour(e.date, startT);
-  let endTouched = !!(e.time && e.endTime), timeTouched = !tx0 || !!tx0.time, bizTouched = false;
+  // 多天行程（全天的也一樣）：結束日期要帶原本的，不然一按保存就縮回一天、其他天的行程就不見了
+  const multiDay = !!(e.endDate && e.endDate > e.date);
+  const endO = e.time && e.endTime ? { date: e.endDate || e.date, time: e.endTime }
+    : multiDay ? { date: e.endDate, time: e.endTime || plusHour(e.date, startT).time } : plusHour(e.date, startT);
+  let endTouched = !!(e.time && e.endTime) || multiDay, timeTouched = !tx0 || !!tx0.time, bizTouched = false;
   // 淘汰的卡（玉山）不放進選單，除非這筆本來就是那張卡
   const accs = db.all('accounts').map(a => a.name).filter(n => !L.isCard(n) || ACTIVE_BANKS.includes(n) || n === tx0?.account || n === tx0?.to);
   const opt = (list, v) => list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');

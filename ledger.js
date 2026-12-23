@@ -1,6 +1,7 @@
 // 存檔與統計：工作配對、當天成本、每月報表、卡費。
 import * as db from './store.js';
 import { DEFAULT_CATEGORIES, DEFAULT_CODES, BANKS, ymd, parseCode } from './parser.js';
+const addDay = s => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + 1); return ymd(d); };
 
 export const codeInfo = raw => { const c = parseCode(raw || ''); return { truck: c.truck, services: c.services }; };
 
@@ -195,10 +196,23 @@ export async function saveParsed(p, source = '手動') {
       eventId = open.id; saved.push({ col: 'events', id: open.id, matched: true });
       p.txs.forEach(t => { if (t.matchJob) t.date = open.date; });
     } else {
-      const r = await db.add('events', ev); eventId = r.id; saved.push({ col: 'events', id: r.id });
-      // 「1105、06、09~12」這種好幾天的行程，每一天都建一筆
-      for (const d of (p.dates || []).slice(1)) {
-        const extra = await db.add('events', { ...ev, date: d, done: false, amount: 0 }); saved.push({ col: 'events', id: extra.id });
+      // 「1105、06、09~12」這種好幾天的行程：
+      // 一般行程 → 連在一起的日子併成「一筆多天行程」（月曆一條長條，改一次全部跟著改）；1105~06 一筆、1109~12 一筆
+      // 工作、有金額的 → 還是每天一筆（錢和完成要分開算）
+      const dates = p.dates && p.dates.length > 1 ? [...p.dates].sort() : null;
+      const joinable = dates && ev.type !== 'job' && !p.txs.length && !ev.repeat;
+      if (joinable) {
+        const runs = [];
+        for (const d of dates) { const r = runs[runs.length - 1]; if (r && addDay(r[1]) === d) r[1] = d; else runs.push([d, d]); }
+        for (const [i, [a, b]] of runs.entries()) {
+          const r = await db.add('events', { ...ev, date: a, endDate: b > a ? b : '', done: false, amount: 0 });
+          if (!i) eventId = r.id; saved.push({ col: 'events', id: r.id });
+        }
+      } else {
+        const r = await db.add('events', ev); eventId = r.id; saved.push({ col: 'events', id: r.id });
+        for (const d of (p.dates || []).slice(1)) {
+          const extra = await db.add('events', { ...ev, date: d, done: false, amount: 0 }); saved.push({ col: 'events', id: extra.id });
+        }
       }
     }
   }
