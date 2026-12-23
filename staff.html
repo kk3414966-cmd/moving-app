@@ -214,13 +214,13 @@ function stepsHtml(j, a) {
   const line = (k, txt) => `<div class="pk ${a[k] ? 'ok' : ''}"><span>${a[k] ? '✔' : '○'}</span><b>${txt.slice(2)}</b><small>${a[k] ? hm(a[k]) + (a.loc?.[k] ? '　已記位置' : '') : ''}</small></div>`;
   const pline = (k, txt) => `<div class="pk ${photoN(a, k) ? 'ok' : ''}"><span>${photoN(a, k) ? '✔' : '○'}</span><b>${txt}</b><small>${photoN(a, k) ? photoN(a, k) + ' 張' : board.photoRequired && k === 'after' ? '必拍' : '可拍可不拍'}</small>
     ${a.end ? '' : `<label class="ph-btn">📷 拍照<input type="file" accept="image/*" capture="environment" data-photo="${k}" data-id="${j.id}" hidden></label>`}</div>`;
-  const needCash = j.solo && next === 'end';
+  const needCash = next === 'end' && !j.done;
   const blockEnd = next === 'end' && board.photoRequired && !photoN(a, 'after');
   return `<div class="punch">
     ${line('got', STEPS[0][1])}${line('depart', STEPS[1][1])}${line('start', STEPS[2][1])}
     ${pline('before', '搬前照片')}${pline('after', '搬完照片')}
     ${line('end', STEPS[3][1])}${a.cash ? `<div class="pk ok"><span>✔</span><b>回報收款</b><small>${money(a.cash)}</small></div>` : ''}
-    ${next && j.date >= addDays(today, -3) ? `${needCash ? `<label class="cash">這趟收到多少錢？<input type="number" inputmode="numeric" data-cash="${j.id}" placeholder="例：9000"></label>` : ''}
+    ${next && j.date >= addDays(today, -3) ? `${needCash ? `<label class="cash">有向客人收錢的話，收了多少？<small>（沒收免填）</small><input type="number" inputmode="numeric" data-cash="${j.id}" placeholder="例：9000"></label>` : ''}
       ${blockEnd ? '<p class="warn">要先拍「搬完照片」才能按完成</p>' : `<button class="go" data-ack="${next}" data-id="${j.id}">${STEPS.find(([k]) => k === next)[1]}</button>`}
       <p class="hint">按下去會記下時間和你現在的位置</p>` : ''}
   </div>`;
@@ -304,7 +304,7 @@ document.addEventListener('click', async e => {
   const k = d.ack, id = d.id, a = { ...acksOf(id) };
   if (k === 'end') {
     const ci = document.querySelector(`[data-cash="${id}"]`);
-    if (ci) { const v = Math.round(+ci.value); if (!(v > 0)) { alert('請先填這趟收到多少錢'); ci.focus(); return; } a.cash = v; }
+    if (ci && ci.value !== '') { const v = Math.round(+ci.value); if (!(v > 0)) { alert('金額不對'); ci.focus(); return; } a.cash = v; }
     if (!confirm('確定這趟工作完成了嗎？')) return;
   }
   t.disabled = true; t.textContent = '記錄中…';
