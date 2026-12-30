@@ -87,6 +87,12 @@ export function parseRoute(token) {
 // 日期後面接著的其他天：「、06、09~12」或用空格「 10 11 12」
 // 後面緊接著 . : 點 樓 號 F 的數字是時間或樓層，不算日期
 const DAY_TAIL = '((?:(?:\\s*[、,，~～]\\s*|\\s+)\\d{1,2}(?![\\d.:點樓號Ff]))*)';
+// 沒寫年份時，選離今天最近的那一年（12/30 打 01/04 → 明年；1/2 打 12/28 → 去年）
+function nearYear(now, mo, d) {
+  const y = now.getFullYear();
+  return [y - 1, y, y + 1].reduce((best, c) =>
+    Math.abs(new Date(c, mo - 1, d) - now) < Math.abs(new Date(best, mo - 1, d) - now) ? c : best, y);
+}
 function expandDays(y, mo, first, tail) {
   const days = [first];
   let last = first;
@@ -103,12 +109,12 @@ function expandDays(y, mo, first, tail) {
 function takeDate(s, now) {
   let m = s.match(new RegExp('(?:^|\\s)(\\d{2})(\\d{2})(?![\\d.:])' + DAY_TAIL));
   if (m && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= 31) {
-    const dates = expandDays(now.getFullYear(), +m[1], +m[2], m[3]);
+    const dates = expandDays(nearYear(now, +m[1], +m[2]), +m[1], +m[2], m[3]);
     return { date: dates[0], dates, rest: `${s.slice(0, m.index)} ${s.slice(m.index + m[0].length)}`.trim(), explicit: true };
   }
   m = s.match(new RegExp('^\\s*(?:(\\d{4})\\/)?(\\d{1,2})\\/(\\d{1,2})(?![\\d.:])' + DAY_TAIL + '\\s*'));
   if (m) {
-    const dates = expandDays(m[1] ? +m[1] : now.getFullYear(), +m[2], +m[3], m[4]);
+    const dates = expandDays(m[1] ? +m[1] : nearYear(now, +m[2], +m[3]), +m[2], +m[3], m[4]);
     return { date: dates[0], dates, rest: s.slice(m[0].length), explicit: true };
   }
   m = s.match(/^\s*(今天|明天|後天)\s*/);
