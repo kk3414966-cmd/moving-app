@@ -172,6 +172,19 @@ export function legacyAmount(a, b, date = '') {
   return +a * 1000 + +b.padEnd(3, '0');
 }
 
+// 金額和工作代號黏在一起（「$10500038.逢甲3.0 艾克」少打空格）→ 回傳補好空格的寫法；沒黏就回傳空字串
+// 代號多半是 0 開頭（03、038），先照這樣拆；拆出來的金額要是 50 的倍數、至少 500 才算
+export function unglue(line) {
+  const m = String(line || '').match(/^(.*?(?:^|\s)\+?\s*\$\s*)([\d,]+)((?:\s*[×xX*＊]\s*\d{1,4})?(?:[一-龥]{1,6})?\.(?=[一-龥]).*)$/s);
+  if (!m) return '';
+  const digits = m[2].replace(/[,，]/g, ''), cars = /^\s*[×xX*＊]/.test(m[3]);
+  for (const re of cars ? [/^(\d+)([1-9])$/] : [/^(\d+?)(0[1-9]{1,3})$/, /^(\d+?)([1-9]{1,3})$/]) {
+    const s = digits.match(re);
+    if (s && +s[1] >= 500 && +s[1] % 50 === 0) return `${m[1]}${s[1]} ${s[2]}${m[3]}`;
+  }
+  return '';
+}
+
 /**
  * 解析一行輸入。回傳：
  *  { kind: 'job'|'event'|'tx'|'transfer'|'unknown', date, time, event?, txs: [], note }

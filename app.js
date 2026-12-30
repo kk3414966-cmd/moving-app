@@ -1,5 +1,5 @@
 import * as db from './store.js';
-import { parseLine, summarize, ymd, BANKS, ACTIVE_BANKS, DEFAULT_CODES } from './parser.js';
+import { parseLine, unglue, summarize, ymd, BANKS, ACTIVE_BANKS, DEFAULT_CODES } from './parser.js';
 import * as L from './ledger.js';
 import { aiReady, askClaude, itemsToParsed } from './ai.js';
 import * as F from './files.js';
@@ -97,6 +97,12 @@ async function submitInput(text) {
   const ats = [...text.matchAll(/[@＠]([^\s@＠]+)/g)].map(m => m[1]);
   const crew = [...new Set(ats.map(S.staffByName).filter(Boolean))], unknown = S.staffList().length ? ats.filter(n => !S.staffByName(n)) : [];
   if (crew.length) text = text.replace(/\s*[@＠]([^\s@＠]+)/g, (m, n) => S.staffByName(n) ? '' : m).trim();
+  // 金額和代號黏在一起：不存，補好空格放回輸入框讓老闆看一眼再送出
+  const [l1, ...others] = text.split('\n'), fixed = unglue(l1);
+  if (fixed) {
+    const i = $('#input'); i.value = [fixed, ...others].join('\n'); i.dispatchEvent(new Event('input', { bubbles: true }));
+    return toast('金額和代號黏在一起了，我補了空格，沒錯就再按一次送出');
+  }
   let p = parseLine(text, { categories: L.categories() });
   if (!p) return;
   if (p.kind === 'unknown') {

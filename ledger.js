@@ -1,6 +1,6 @@
 // 存檔與統計：工作配對、當天成本、每月報表、卡費。
 import * as db from './store.js';
-import { DEFAULT_CATEGORIES, DEFAULT_CODES, BANKS, ymd, parseCode } from './parser.js';
+import { DEFAULT_CATEGORIES, DEFAULT_CODES, BANKS, ymd, parseCode, parseLine } from './parser.js';
 const addDay = s => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + 1); return ymd(d); };
 
 export const codeInfo = raw => { const c = parseCode(raw || ''); return { truck: c.truck, services: c.services }; };
@@ -165,6 +165,24 @@ function findSameTitle(note, date) {
 // 行程的錢算哪一類：工作（代號寫法、「工作」標籤、有填客源）→ 搬家・公帳；其他照關鍵字猜
 export const isWorkEvent = e => e.type === 'job' || !!e.lead || +eventLabel(e) === +autoLabels().job;
 
+// 收入的名稱是工作代號寫法（038.逢甲3.0 艾克 賴.粉）卻沒有行程 → 找到行程連起來，沒有就補一筆；回傳行程 id
+export async function linkJobIncome(txId) {
+  const t = db.get('transactions', txId);
+  if (!t || t.type !== 'income' || t.category === '二手家具賣出' || (t.eventId && db.get('events', t.eventId))) return '';
+  const head = `$${t.amount} `, title = head + (t.note || '').replace(/^\s*\$[\d,]+\s*/, '').split('\n')[0];
+  const p = parseLine(title, { now: new Date(t.date + 'T00:00:00') });
+  if (p?.event?.type !== 'job') return '';
+  const open = findOpenJob({ ...p.event, date: t.date });
+  const near = open && Math.abs(new Date(open.date) - new Date(t.date)) <= 3 * 864e5 ? open : null;
+  const lead = near?.lead || leadFromTitle(title);
+  const e = near
+    ? await db.update('events', near.id, { done: true, amount: t.amount, title: /^\s*\$/.test(near.title || '') ? near.title : head + near.title, lead })
+    : await db.add('events', { ...p.event, title, date: t.date, endDate: '', time: t.time || '', endTime: '', allDay: !t.time, repeat: '', label: autoLabels().job, lead, note: '', done: true, amount: t.amount, source: '手動' });
+  const eventId = near ? near.id : e.id;
+  await db.update('transactions', txId, { eventId, category: t.category === '其他收入' ? '搬家' : t.category, work: true, biz: '公', date: near ? near.date : t.date });
+  return eventId;
+}
+
 /** 把確認卡片上的解析結果寫入資料庫，回傳寫了哪些東西 */
 export async function saveParsed(p, source = '手動') {
   const saved = [];
@@ -305,6 +323,8 @@ export function findDuplicate(tx, skip = new Set()) {
 export const DEFAULT_LEADS = ['回頭客', '粉專', 'Google 地圖', 'Google 廣告', '社團', '朋友介紹', 'AI 推薦', '其他'];
 // 標題最後的來源字（地／回／粉）→ 客源。賴＝LINE 是回覆管道，不是客源，所以不填。
 export const DEFAULT_LEAD_MAP = { '地': 'Google 地圖', '回': '回頭客', '粉': '粉專' };
-export const leadFromTitle = t => { const w = String(t || '').trim().split(/\s+/); const last = w[w.length - 1] || ''; const k = last.includes('.') ? last.slice(last.lastIndexOf('.') + 1) : (w.length > 1 ? last : ''); const m = db.settings().leadMap || DEFAULT_LEAD_MAP; return (k && (m[k] || (leads().find(x => x.replace(/\s+/g, '') === k) || ''))) || ''; };
+// 老闆常打的簡寫（賴.朋、賴.介、賴.廠、賴.回頭）：客源清單裡有那一項才帶入
+export const LEAD_ALIAS = { '朋': '朋友介紹', '介': '朋友介紹', '友': '朋友介紹', '廠': '廠商', '回頭': '回頭客' };
+export const leadFromTitle = t => { const w = String(t || '').trim().split(/\s+/); const last = w[w.length - 1] || ''; const k = last.includes('.') ? last.slice(last.lastIndexOf('.') + 1) : (w.length > 1 ? last : ''); const m = db.settings().leadMap || DEFAULT_LEAD_MAP; return (k && (m[k] || leads().find(x => x.replace(/\s+/g, '') === k) || leads().find(x => x === LEAD_ALIAS[k]) || '')) || ''; };
 export const leads = () => db.settings().leads || DEFAULT_LEADS;
 export const leadOptions = cur => { const ls = leads(); const all = cur && !ls.includes(cur) ? [...ls, cur] : ls; return `<option value="">（未填）</option>${all.map(x => `<option ${x === cur ? 'selected' : ''}>${x.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</option>`).join('')}`; };

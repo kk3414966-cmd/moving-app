@@ -3,7 +3,7 @@
 //  週曆、搜尋、新增／編輯表單（標題、全天、開始、結束、重複、標籤、備註）
 import * as db from './store.js';
 import * as L from './ledger.js';
-import { parseLine, ymd, guessCategory, ACTIVE_BANKS } from './parser.js';
+import { parseLine, unglue, ymd, guessCategory, ACTIVE_BANKS } from './parser.js';
 import { isPublished, togglePublish } from './staff.js';
 
 let C; // 從 app.js 傳進來：openModal, closeModal, toast, render, editTx, state
@@ -451,12 +451,14 @@ export function openForm(id, date, copyFrom, txId) {
         if (d.syncRule) await db.saveSettings({ merchantRules: { ...L.merchantRules(), [key]: { category: d.category, biz: d.biz } } });
       }
     }
-    if (tx0) await db.update('transactions', txId, tx);
-    else await db.add('transactions', { ...tx, source: '手動' });
+    const savedId = tx0 ? (await db.update('transactions', txId, tx), txId) : (await db.add('transactions', { ...tx, source: '手動' })).id;
+    // 收入寫的是工作代號 → 行事曆一定要有這筆，客源和件數才算得到
+    if (d.kind === 'income' && await L.linkJobIncome(savedId)) msg = '這是工作，已經連到行事曆的行程';
     C.toast(msg); C.state.selDay = tx.date; C.closeModal(); C.render();
   };
   async function saveEvent(d) {
     if (!d.title.trim()) return C.toast('請輸入行程標題');
+    { const fixed = unglue(d.title.trim()); if (fixed) { f.title.value = fixed; f.title.dispatchEvent(new Event('input', { bubbles: true })); return C.toast('金額和代號黏在一起了，我補了空格，沒錯就再按一次保存'); } }
     // 結束沒有或比開始早，一律用開始後一小時，不會出現往前的時間
     let endD = d.endDate || d.date, endT = d.endTime;
     if (f.allDay.checked) { if (endD < d.date) endD = d.date; }
