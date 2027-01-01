@@ -26,7 +26,7 @@ var TYPES = {truck:'每車價格 × 車趟',time:'按時間（基本價／小時
 var defs = JSON.parse(JSON.stringify(DEFAULT_DEFS));
 function loadDefs(){ var d=api.settings().quoteDefs; if(d&&d.length) defs=JSON.parse(JSON.stringify(d)); }
 function saveDefs(){ api.saveSettings({quoteDefs:defs}); }
-var screen='list', openId=null, draft=null, manage=false;
+var screen='list', openId=null, draft=null, manage=false, step=1;
 var VALID_MS=3*24*3600*1000;
 function isExpired(q){ if(q.status==='作廢') return true; if(q.status!=='未確認') return false; var t=Date.parse(q.validFrom||q.createdAt||''); return !isNaN(t)&&Date.now()>t+VALID_MS; }
 function validUntil(q){ var t=Date.parse(q.validFrom||q.createdAt||''); if(isNaN(t)) return ''; var d=new Date(t+VALID_MS); return (d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
@@ -218,62 +218,85 @@ function parsePaste(txt){
 }
 
 /* ---------- APP side ---------- */
+function dateYmdFields(d){
+ var y='', m='', day='', p=String(d.dateV||'').split('-');
+ if(p.length===3){ y=p[0]; m=String(+p[1]); day=String(+p[2]); }
+ var nowY=new Date().getFullYear(), ys='<option value="">年</option>', ms='<option value="">月</option>', ds='<option value="">日</option>';
+ for(var i=nowY-1;i<=nowY+2;i++) ys+='<option value="'+i+'"'+(String(i)===y?' selected':'')+'>'+i+' 年</option>';
+ for(var j=1;j<=12;j++) ms+='<option value="'+j+'"'+(String(j)===m?' selected':'')+'>'+j+' 月</option>';
+ for(var k=1;k<=31;k++) ds+='<option value="'+k+'"'+(String(k)===day?' selected':'')+'>'+k+' 日</option>';
+ return '<div class="ymd"><select id="f_y" aria-label="年">'+ys+'</select><select id="f_m" aria-label="月">'+ms+'</select><select id="f_d" aria-label="日">'+ds+'</select></div>';
+}
+function readYmd(){
+ var y=$('f_y')&&$('f_y').value, m=$('f_m')&&$('f_m').value, day=$('f_d')&&$('f_d').value;
+ if(!y||!m||!day) return '';
+ return y+'-'+String(m).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+}
 function renderApp(){
  if(screen==='list') return renderList();
  var d=draft; ensureV(d); var t=totals(d);
- var h='<section><h1>'+(d._edit?'修改報價單':'開報價單')+'</h1>'+(d._edit?'<div class="box">改完按最下面的「儲存修改」。客人的連結不變，打開就會看到新內容，有效期限從儲存當下重算 3 天。</div>':'')+'<label>先把官網預約單（或客人傳來的資料）整段貼在這裡，按「自動幫我填」</label>'
- +'<textarea id="paste" rows="5" placeholder="例如：\n客人：王小姐\n日期：11/20 上午9點\n舊址：台中市北屯區○○路5樓無電梯\n新址：台中市西屯區○○路12樓有電梯\n要打包、清運">'+esc(d.raw)+'</textarea>'
- +'<button class="btn sec" id="doParse">自動幫我填</button><div class="box" id="pmsg" style="'+(d._pmsg?'':'display:none')+'">'+esc(d._pmsg||'')+'</div>'
- +'<div class="muted">這個功能是用關鍵字找（客人、日期、舊址、新址、服務項目），格式不一樣就會漏，漏掉的自己補。</div></section>';
- h+='<section class="tight"><h2>客人與搬家資料</h2>'
- +'<input id="f_name" placeholder="客人姓名" value="'+esc(d.name)+'">'
- +'<div class="row2"><input type="date" id="f_dateV" value="'+esc(d.dateV)+'" aria-label="搬家日期"><select id="f_timeV" aria-label="時間">'+SLOTS.map(function(x){return '<option value="'+x+'"'+((d.timeV||'待補')===x?' selected':'')+'>'+(x==='待補'?'時間待補':x)+'</option>'}).join('')+'</select></div>'
- +'<input id="f_from" placeholder="舊址（區域、路名）" value="'+esc(d.from)+'">'+elevRow('from',d)
- +'<input id="f_to" placeholder="新址（區域、路名）" value="'+esc(d.to)+'">'+elevRow('to',d)
- +'<div class="row" style="flex-wrap:wrap"><span class="muted">聯絡</span>'+ctcList().map(function(c){return '<button type="button" class="chip'+(d.ctc===c.k?' on':'')+'" data-ctc="'+esc(c.k)+'">'+esc(c.k)+'（'+esc(c.n)+'）</button>'}).join('')+'<button type="button" class="chip" id="ctcAdd">＋ 新增</button></div>'
- +'<div class="row" style="flex-wrap:wrap"><span class="muted">來源</span>'+srcList().map(function(k){return '<button type="button" class="chip'+(d.src===k?' on':'')+'" data-src="'+esc(k)+'">'+esc(nameOfTok(k))+'</button>'}).join('')+'<button type="button" class="chip" id="srcAdd">＋ 新增</button></div><div class="muted">聯絡＝在哪裡回客人；來源＝客人怎麼找到你（跟行事曆的「客源」是同一份，改名或刪除請到 設定→客源項目）。客人看不到，只會寫在行事曆標題最後面（例：賴.回）。</div></section>';
- h+='<section><div class="sp"><h2>服務項目（點一下勾選）</h2><button class="btn sm sec" id="mng">'+(manage?'完成':'管理項目')+'</button></div>';
- if(manage){
-  h+='<div class="box">在這裡可以改名稱、改計價方式、刪除，或新增自己的項目。</div>';
-  defs.forEach(function(x,i){
-   h+='<div class="card"><input data-dn="'+i+'" value="'+esc(x.name)+'"><select data-dt="'+i+'" style="min-height:44px;border:1px solid #CBD5E1;border-radius:10px;font:inherit;font-size:15px;padding:0 8px">'
-   +Object.keys(TYPES).map(function(k){return '<option value="'+k+'"'+(x.type===k?' selected':'')+'>'+TYPES[k]+'</option>'}).join('')+'</select>'
-   +'<button class="btn sm sec" data-dd="'+i+'">刪除這個項目</button></div>';
-  });
-  h+='<div class="card"><label>新增項目（每個新項目都能輸入細項、數量、金額）</label><input id="newName" placeholder="例如：鋼琴搬運"><button class="btn sm" id="addDef">＋ 新增</button></div>';
+ var h='<section><h1>'+(d._edit?'修改報價單':'開報價單')+'</h1>'+(d._edit?'<div class="box">改完按最下面的「儲存修改」。客人的連結不變，打開就會看到新內容，有效期限從儲存當下重算 3 天。</div>':'')
+ +'<div class="steps"><span class="'+(step===1?'on':'')+'">1 客人與地址</span><span class="'+(step===2?'on':'')+'">2 項目與金額</span></div></section>';
+ if(step===1){
+  h+='<section><label>先把官網預約單（或客人傳來的資料）整段貼在這裡，按「自動幫我填」</label>'
+  +'<textarea id="paste" rows="5" placeholder="例如：\n客人：王小姐\n日期：11/20 上午9點\n舊址：台中市北屯區○○路5樓無電梯\n新址：台中市西屯區○○路12樓有電梯\n要打包、清運">'+esc(d.raw)+'</textarea>'
+  +'<button class="btn sec" id="doParse">自動幫我填</button><div class="box" id="pmsg" style="'+(d._pmsg?'':'display:none')+'">'+esc(d._pmsg||'')+'</div>'
+  +'<div class="muted">這個功能是用關鍵字找（客人、日期、舊址、新址、服務項目），格式不一樣就會漏，漏掉的自己補。</div></section>';
+  h+='<section class="tight"><h2>客人與地址</h2>'
+  +'<input id="f_name" placeholder="客人姓名" value="'+esc(d.name)+'">'
+  +'<div class="row2">'+dateYmdFields(d)+'<select id="f_timeV" aria-label="時間">'+SLOTS.map(function(x){return '<option value="'+x+'"'+((d.timeV||'待補')===x?' selected':'')+'>'+(x==='待補'?'時間待補':x)+'</option>'}).join('')+'</select></div>'
+  +'<input id="f_from" placeholder="舊址（區域、路名）" value="'+esc(d.from)+'">'+elevRow('from',d)
+  +'<input id="f_to" placeholder="新址（區域、路名）" value="'+esc(d.to)+'">'+elevRow('to',d)
+  +'<div class="row" style="flex-wrap:wrap"><span class="muted">聯絡</span>'+ctcList().map(function(c){return '<button type="button" class="chip'+(d.ctc===c.k?' on':'')+'" data-ctc="'+esc(c.k)+'">'+esc(c.k)+'（'+esc(c.n)+'）</button>'}).join('')+'<button type="button" class="chip" id="ctcAdd">＋ 新增</button></div>'
+  +'<div class="row" style="flex-wrap:wrap"><span class="muted">來源</span>'+srcList().map(function(k){return '<button type="button" class="chip'+(d.src===k?' on':'')+'" data-src="'+esc(k)+'">'+esc(nameOfTok(k))+'</button>'}).join('')+'<button type="button" class="chip" id="srcAdd">＋ 新增</button></div><div class="muted">聯絡＝在哪裡回客人；來源＝客人怎麼找到你（跟行事曆的「客源」是同一份，改名或刪除請到 設定→客源項目）。客人看不到，只會寫在行事曆標題最後面（例：賴.回）。</div></section>';
+  h+='<section><button class="btn" id="toStep2">下一步：項目與金額</button></section>';
  } else {
-  h+='<div class="chips">'+defs.map(function(x){return '<button type="button" class="chip'+(d.on[x.id]?' on':'')+'" data-chip="'+x.id+'">'+(d.on[x.id]?'✓ ':'')+esc(x.name)+'</button>'}).join('')+'</div>'
-  +'<div class="muted">勾了「打包」或「歸位」，客人頁才會出現對應的說明。</div>';
- }
- h+='</section>';
- if(!manage){
-  h+='<section><h2>金額（只有你看得到分項）</h2>';
-  var any=false;
-  defs.forEach(function(x){
-   if(!d.on[x.id]) return; any=true; var v=d.v[x.id], k=x.id;
-   h+='<div class="card"><b>'+esc(x.name)+'</b>';
-   if(x.type==='truck') h+='<div class="row"><input id="t_'+k+'" data-f="truck" data-k="'+k+'" inputmode="text" value="'+rtxt(v.truck,v.truckHi)+'" style="width:120px"><span class="muted">元／車 × 預估</span><input id="r_'+k+'" data-f="trips" data-k="'+k+'" inputmode="text" value="'+rtxt(v.trips,v.tripsHi)+'" style="width:72px"><span class="muted">車</span></div><div class="muted">車價、車數都可以寫區間，例如 7000~8000、1~2。車數可輸入 0.5（半車）、1.5（一車半）</div><div class="sp"><span class="muted">小計</span><b data-isub="'+k+'">'+itemSub(k,v)+'</b></div>';
-   else if(x.type==='time') h+='<div class="muted">基本價、預估時數可以寫區間，例如 3000~4000、2~3</div><div class="row"><input id="p_'+k+'" data-f="price" data-k="'+k+'" inputmode="text" value="'+rtxt(v.price,v.priceHi)+'" style="width:110px"><span class="muted">元／</span><input id="h_'+k+'" data-f="hrs" data-k="'+k+'" inputmode="numeric" value="'+v.hrs+'" style="width:56px"><span class="muted">小時</span></div>'
-    +'<div class="row"><span class="muted">超時每小時</span><input id="o_'+k+'" data-f="over" data-k="'+k+'" inputmode="numeric" value="'+v.over+'" style="width:96px"><span class="muted">元</span></div>'
-    +'<div class="row"><span class="muted">預估共</span><input id="e_'+k+'" data-f="est" data-k="'+k+'" inputmode="text" value="'+rtxt(v.est,v.estHi)+'" style="width:72px"><span class="muted">小時</span><span style="flex:1"></span><b data-isub="'+k+'">'+itemSub(k,v)+'</b></div>';
-   else if(x.type==='lines'){
-    var sum=0, sumHi=0;
-    v.lines.forEach(function(l,i){ sum+=qty(l)*l.p; sumHi+=qty(l)*(l.pHi>l.p?l.pHi:l.p);
-     h+='<div class="row"><input data-ln="'+k+'|'+i+'" placeholder="細項，如：沙發" value="'+esc(l.n)+'" style="text-align:left;flex:1;min-width:0"><input id="q_'+k+'_'+i+'" data-lq="'+k+'|'+i+'" placeholder="數量" value="'+esc(l.q)+'" style="width:58px"><button type="button" class="btn sm sec" data-lw="'+k+'|'+i+'" style="width:40px;padding:0;min-height:44px" aria-label="一式">式</button><input id="lp_'+k+'_'+i+'" data-lp="'+k+'|'+i+'" inputmode="text" placeholder="0 或 1000~2000" value="'+rtxt(l.p,l.pHi)+'" style="width:112px"><button class="btn sm sec" data-ld="'+k+'|'+i+'" style="width:44px;padding:0" aria-label="刪除這一列">✕</button></div>';
+  h+='<section><div class="sp"><h2>服務項目（點一下勾選）</h2><button class="btn sm sec" id="mng">'+(manage?'完成':'管理項目')+'</button></div>';
+  if(manage){
+   h+='<div class="box">在這裡可以改名稱、改計價方式、刪除，或新增自己的項目。</div>';
+   defs.forEach(function(x,i){
+    h+='<div class="card"><input data-dn="'+i+'" value="'+esc(x.name)+'"><select data-dt="'+i+'" style="min-height:44px;border:1px solid #CBD5E1;border-radius:10px;font:inherit;font-size:15px;padding:0 8px">'
+    +Object.keys(TYPES).map(function(k){return '<option value="'+k+'"'+(x.type===k?' selected':'')+'>'+TYPES[k]+'</option>'}).join('')+'</select>'
+    +'<button class="btn sm sec" data-dd="'+i+'">刪除這個項目</button></div>';
+   });
+   h+='<div class="card"><label>新增項目（每個新項目都能輸入細項、數量、金額）</label><input id="newName" placeholder="例如：鋼琴搬運"><button class="btn sm" id="addDef">＋ 新增</button></div>';
+  } else {
+   h+='<div class="chips">'+defs.map(function(x){return '<button type="button" class="chip'+(d.on[x.id]?' on':'')+'" data-chip="'+x.id+'">'+(d.on[x.id]?'✓ ':'')+esc(x.name)+'</button>'}).join('')+'</div>'
+   +'<div class="muted">勾了「打包」或「歸位」，客人頁才會出現對應的說明。</div>';
+  }
+  h+='</section>';
+  if(!manage){
+   var any=false;
+   defs.forEach(function(x){ if(d.on[x.id]) any=true; });
+   if(any){
+    h+='<section><h2>項目與金額（只有你看得到分項）</h2>';
+    defs.forEach(function(x){
+     if(!d.on[x.id]) return; var v=d.v[x.id], k=x.id;
+     h+='<div class="card"><b>'+esc(x.name)+'</b>';
+     if(x.type==='truck') h+='<div class="row"><input id="t_'+k+'" data-f="truck" data-k="'+k+'" inputmode="text" value="'+rtxt(v.truck,v.truckHi)+'" style="width:120px"><span class="muted">元／車 × 預估</span><input id="r_'+k+'" data-f="trips" data-k="'+k+'" inputmode="text" value="'+rtxt(v.trips,v.tripsHi)+'" style="width:72px"><span class="muted">車</span></div><div class="muted">車價、車數都可以寫區間，例如 7000~8000、1~2。車數可輸入 0.5（半車）、1.5（一車半）</div><div class="sp"><span class="muted">小計</span><b data-isub="'+k+'">'+itemSub(k,v)+'</b></div>';
+     else if(x.type==='time') h+='<div class="muted">基本價、預估時數可以寫區間，例如 3000~4000、2~3</div><div class="row"><input id="p_'+k+'" data-f="price" data-k="'+k+'" inputmode="text" value="'+rtxt(v.price,v.priceHi)+'" style="width:110px"><span class="muted">元／</span><input id="h_'+k+'" data-f="hrs" data-k="'+k+'" inputmode="numeric" value="'+v.hrs+'" style="width:56px"><span class="muted">小時</span></div>'
+      +'<div class="row"><span class="muted">超時每小時</span><input id="o_'+k+'" data-f="over" data-k="'+k+'" inputmode="numeric" value="'+v.over+'" style="width:96px"><span class="muted">元</span></div>'
+      +'<div class="row"><span class="muted">預估共</span><input id="e_'+k+'" data-f="est" data-k="'+k+'" inputmode="text" value="'+rtxt(v.est,v.estHi)+'" style="width:72px"><span class="muted">小時</span><span style="flex:1"></span><b data-isub="'+k+'">'+itemSub(k,v)+'</b></div>';
+     else if(x.type==='lines'){
+      var sum=0, sumHi=0;
+      v.lines.forEach(function(l,i){ sum+=qty(l)*l.p; sumHi+=qty(l)*(l.pHi>l.p?l.pHi:l.p);
+       h+='<div class="row"><input data-ln="'+k+'|'+i+'" placeholder="細項，如：沙發" value="'+esc(l.n)+'" style="text-align:left;flex:1;min-width:0"><input id="q_'+k+'_'+i+'" data-lq="'+k+'|'+i+'" placeholder="數量" value="'+esc(l.q)+'" style="width:58px"><button type="button" class="btn sm sec" data-lw="'+k+'|'+i+'" style="width:40px;padding:0;min-height:44px" aria-label="一式">式</button><input id="lp_'+k+'_'+i+'" data-lp="'+k+'|'+i+'" inputmode="text" placeholder="0 或 1000~2000" value="'+rtxt(l.p,l.pHi)+'" style="width:112px"><button class="btn sm sec" data-ld="'+k+'|'+i+'" style="width:44px;padding:0" aria-label="刪除這一列">✕</button></div>';
+      });
+      h+='<div class="muted">每列：細項名稱／數量（可打「一式」，或按「式」）／單價（要看現場才能確定時，可以寫區間，例如 1000~2000）</div><button class="btn sm sec" data-la="'+k+'">＋ 加一列細項</button><div class="sp"><span class="muted">小計</span><b data-isub="'+k+'">'+fr(sum,sumHi)+'</b></div>';
+     } else h+='<div class="sp"><label>金額（可寫區間，例如 1000~2000）</label><input id="m_'+k+'" data-fa="'+k+'" inputmode="text" placeholder="0 或 1000~2000" value="'+rtxt(v.amt,v.amtHi)+'" style="width:140px"></div>';
+     h+='</div>';
     });
-    h+='<div class="muted">每列：細項名稱／數量（可打「一式」，或按「式」）／單價（要看現場才能確定時，可以寫區間，例如 1000~2000）</div><button class="btn sm sec" data-la="'+k+'">＋ 加一列細項</button><div class="sp"><span class="muted">小計</span><b data-isub="'+k+'">'+fr(sum,sumHi)+'</b></div>';
-   } else h+='<div class="sp"><label>金額（可寫區間，例如 1000~2000）</label><input id="m_'+k+'" data-fa="'+k+'" inputmode="text" placeholder="0 或 1000~2000" value="'+rtxt(v.amt,v.amtHi)+'" style="width:140px"></div>';
-   h+='</div>';
-  });
-  if(!any) h+='<div class="muted">請先在上面勾選服務項目。</div>';
-  h+='<div style="height:1px;background:#E2E8F0"></div>'
-  +'<div class="sp"><span class="muted">小計（自動加總）</span><b id="sSub">'+fr(t.sub,t.subHi)+'</b></div>'
-  +'<div class="sp"><label for="f_disc" style="color:#B45309;font-weight:700;font-size:14px">折扣金額（沒有就留空）</label><input id="f_disc" inputmode="numeric" placeholder="0" value="'+(d.disc||'')+'" style="width:120px;text-align:right"></div>'
-  +'<div class="sp"><span class="muted">客人看到的總價</span><span class="big" id="sTot" style="font-size:'+(t.totalHi?'22':'30')+'px">'+fr(t.total,t.totalHi)+'</span></div>'
-  +'<div class="sp"><span class="muted">訂金（自動取整讓尾款是整數、最低 $500；寫區間時以最低價計）</span><b id="sDep">'+fm(t.dep)+'</b></div>'
-  +'<div class="box" style="background:#FEF9E7;color:#7A5B00">總價 15,000 以下：客人一鍵確認。超過會自動要求手寫簽名。</div></section>';
-  h+='<section><label for="f_note">給客人的備註（選填）</label><textarea id="f_note" placeholder="例如：電梯已預約、搬完幫忙拆床架">'+esc(d.note)+'</textarea>'
-  +'<button class="btn" id="gen">'+(d._edit?'儲存修改（連結不變）':'產生報價單連結')+'</button></section>';
+    h+='<div style="height:1px;background:#E2E8F0"></div>'
+    +'<div class="sp"><span class="muted">小計（自動加總）</span><b id="sSub">'+fr(t.sub,t.subHi)+'</b></div>'
+    +'<div class="sp"><label for="f_disc" style="color:#B45309;font-weight:700;font-size:14px">折扣金額（沒有就留空）</label><input id="f_disc" inputmode="numeric" placeholder="0" value="'+(d.disc||'')+'" style="width:120px;text-align:right"></div>'
+    +'<div class="sp"><span class="muted">客人看到的總價</span><span class="big" id="sTot" style="font-size:'+(t.totalHi?'22':'30')+'px">'+fr(t.total,t.totalHi)+'</span></div>'
+    +'<div class="sp"><span class="muted">訂金（自動取整讓尾款是整數、最低 $500；寫區間時以最低價計）</span><b id="sDep">'+fm(t.dep)+'</b></div>'
+    +'<div class="box" style="background:#FEF9E7;color:#7A5B00">總價 15,000 以下：客人一鍵確認。超過會自動要求手寫簽名。</div></section>';
+    h+='<section><label for="f_note">給客人的備註（選填）</label><textarea id="f_note" placeholder="例如：電梯已預約、搬完幫忙拆床架">'+esc(d.note)+'</textarea>'
+    +'<button class="btn" id="gen">'+(d._edit?'儲存修改（連結不變）':'產生報價單連結')+'</button></section>';
+   } else h+='<section><div class="muted">請先勾選服務項目，金額欄才會出現。</div></section>';
+  }
+  h+='<section><button class="btn sec" id="toStep1">上一步：客人與地址</button></section>';
  }
  h+='<section><button class="btn sec" id="cancelNew">回清單</button></section>';
  rootEl.innerHTML=h; bindApp();
@@ -290,8 +313,13 @@ function bindApp(){
  function rk(id){ live(); }
  function rkOld(id){ var el=$(id), pos=el?el.selectionStart:0; renderApp(); var e2=$(id); if(e2){noSel=true; e2.focus(); noSel=false; try{e2.setSelectionRange(pos,pos)}catch(x){}} }
  [['f_name','name'],['f_from','from'],['f_to','to'],['f_note','note']].forEach(function(p){ var el=$(p[0]); if(el) el.oninput=function(){d[p[1]]=el.value}; });
- if($('f_dateV')) $('f_dateV').onchange=function(){d.dateV=this.value};
+ function syncYmd(){ d.dateV=readYmd(); }
+ if($('f_y')) $('f_y').onchange=syncYmd;
+ if($('f_m')) $('f_m').onchange=syncYmd;
+ if($('f_d')) $('f_d').onchange=syncYmd;
  if($('f_timeV')) $('f_timeV').onchange=function(){d.timeV=this.value};
+ if($('toStep2')) $('toStep2').onclick=function(){ d.dateV=readYmd(); step=2; renderApp(); window.scrollTo(0,0); };
+ if($('toStep1')) $('toStep1').onclick=function(){ step=1; renderApp(); window.scrollTo(0,0); };
  if($('paste')) $('paste').oninput=function(){d.raw=this.value};
  if($('doParse')) $('doParse').onclick=function(){ d._pmsg=parsePaste($('paste').value); renderApp(); };
  if($('f_disc')) $('f_disc').oninput=function(){d.disc=n(this.value); rk('f_disc')};
@@ -317,7 +345,7 @@ function bindApp(){
  rootEl.querySelectorAll('[data-dt]').forEach(function(el){ el.onchange=function(){var x=defs[+el.getAttribute('data-dt')]; x.type=el.value; d.v[x.id]=defaultVal(x); saveDefs(); renderApp()}; });
  rootEl.querySelectorAll('[data-dd]').forEach(function(b){ b.onclick=function(){var i=+b.getAttribute('data-dd'); delete d.on[defs[i].id]; defs.splice(i,1); saveDefs(); renderApp()}; });
  if($('addDef')) $('addDef').onclick=function(){ var nm=$('newName').value.trim(); if(!nm){alert2('請先輸入項目名稱');return;} var x={id:'c'+Date.now(),name:nm,type:'lines'}; defs.push(x); d.v[x.id]=defaultVal(x); saveDefs(); renderApp(); };
- $('cancelNew').onclick=function(){screen='list';manage=false;renderApp()};
+ $('cancelNew').onclick=function(){screen='list';manage=false;step=1;renderApp()};
  if($('gen')) $('gen').onclick=function(){
   var t=totals(d);
   if(!d.name.trim()){ alert2('請先填客人姓名'); return; }
@@ -508,7 +536,7 @@ function renderList(){
  if($('tgPay')) $('tgPay').onclick=function(){showPay=!showPay;renderList()};
  if($('tgVoid')) $('tgVoid').onclick=function(){showVoid=!showVoid;renderList()};
  ['bank','acct','holder'].forEach(function(k){ var el=$('pay_'+k); if(el) el.oninput=function(){ var p=getPay(); p=Object.assign({},p); p[k]=this.value; clearTimeout(payT); payT=setTimeout(function(){setPay(p)},700); }; });
- $('newQ').onclick=function(){draft=newDraft();screen='new';manage=false;openId=null;renderApp()};
+ $('newQ').onclick=function(){draft=newDraft();screen='new';manage=false;step=1;openId=null;renderApp()};
  function baseOf(q){ if(q.calBase!==undefined) return q.calBase; var t=String(q.calTitle||''), tl=tailOf(q.ctc,q.src); if(tl&&t.slice(-(tl.length+1))===' '+tl) t=t.slice(0,-(tl.length+1)); else if(q.src&&t.slice(-(q.src.length+1))===' '+q.src) t=t.slice(0,-(q.src.length+1)); return t; }
  function setTail(q,c,r){ var base=baseOf(q), tl=tailOf(c,r), t=base+(tl?' '+tl:''); Promise.resolve(api.updateQuote(q.token,{ctc:c,src:r,calBase:base,calTitle:t})).then(function(){ return api.calSync?api.calSync(q.id,t):0; }).then(function(){ toast2('已更新，行事曆同步'); }).catch(function(e){ alert2('儲存失敗（'+((e&&e.code)||'錯誤')+'）'); }); }
  rootEl.querySelectorAll('[data-qsrc]').forEach(function(b){ b.onclick=function(){ var p=b.getAttribute('data-qsrc').split('|'), q=find(p[0]); if(q) setTail(q,q.ctc||'',q.src===p[1]?'':p[1]); }; });
@@ -519,9 +547,9 @@ function renderList(){
  rootEl.querySelectorAll('[data-open]').forEach(function(b){b.onclick=function(){ try{ window.open(BASE+find(b.getAttribute('data-open')).token,'_blank'); }catch(e){} }});
  rootEl.querySelectorAll('[data-copy]').forEach(function(b){b.onclick=function(){ var q=find(b.getAttribute('data-copy')); if(q) copyOut(q,'msg',Promise.resolve()); }});
  rootEl.querySelectorAll('[data-copyl]').forEach(function(b){b.onclick=function(){ var q=find(b.getAttribute('data-copyl')); if(q) copyOut(q,'link',Promise.resolve()); }});
- rootEl.querySelectorAll('[data-bk]').forEach(function(b){b.onclick=function(){ var id=b.getAttribute('data-bk'), bk=(api.bookings()||[]).filter(function(x){return x.id===id})[0]; if(!bk) return; draft=bookingDraft(bk); screen='new'; manage=false; renderApp(); window.scrollTo(0,0); }});
+ rootEl.querySelectorAll('[data-bk]').forEach(function(b){b.onclick=function(){ var id=b.getAttribute('data-bk'), bk=(api.bookings()||[]).filter(function(x){return x.id===id})[0]; if(!bk) return; draft=bookingDraft(bk); screen='new'; manage=false; step=1; renderApp(); window.scrollTo(0,0); }});
  rootEl.querySelectorAll('[data-bkx]').forEach(function(b){b.onclick=function(){ var id=b.getAttribute('data-bkx'); if(confirm('略過這筆官網預約？之後不會再出現在清單。')) Promise.resolve(api.updateBooking(id,{status:'skipped'})).catch(function(e){ alert2('失敗（'+((e&&e.code)||'錯誤')+'）'); }); }});
- rootEl.querySelectorAll('[data-edit]').forEach(function(b){b.onclick=function(){ var q=find(b.getAttribute('data-edit')); if(!q||!q.form) return; draft=JSON.parse(JSON.stringify(q.form)); draft._edit=q.token; ensureV(draft); screen='new'; manage=false; renderApp(); window.scrollTo(0,0); }});
+ rootEl.querySelectorAll('[data-edit]').forEach(function(b){b.onclick=function(){ var q=find(b.getAttribute('data-edit')); if(!q||!q.form) return; draft=JSON.parse(JSON.stringify(q.form)); draft._edit=q.token; ensureV(draft); screen='new'; manage=false; step=1; renderApp(); window.scrollTo(0,0); }});
  rootEl.querySelectorAll('[data-void]').forEach(function(b){b.onclick=function(){var q=find(b.getAttribute('data-void'));if(q&&confirm('確定把這張報價單設為已過期？客人打開連結會看到「已過期」。')){Promise.resolve(api.updateQuote(q.token,{status:'作廢'})).catch(function(e){ alert2('作廢失敗（'+((e&&e.code)||'錯誤')+'）'); });}}});
  function del(q){ return logQ(q,{out:q.lost?'流失':'過期',reason:q.lost?q.lost.r:'',at:q.lost?tms(q.lost.at):expT(q)}).then(function(){return api.deleteQuote(q.id)}).catch(function(e){ alert2('刪除失敗（'+((e&&e.code)||'錯誤')+'）'); }); }
  rootEl.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(){var q=find(b.getAttribute('data-del'));if(q&&confirm('確定刪除「'+q.name+'」這張已過期報價單？刪掉就找不回來。')) del(q);}});
@@ -534,7 +562,7 @@ function find(id){var qs=api.quotes();for(var i=0;i<qs.length;i++)if(qs[i].id===
 
 
   loadDefs();
-  var style=document.createElement('style'); style.textContent='#qroot{font-size:15px;color:#1E293B;background:#F5F7FA;margin:-12px;padding-bottom:30px} #qroot *{box-sizing:border-box} #qroot .banner{background:#FEF9E7;color:#7A5B00;font-size:12px;line-height:1.6;padding:8px 14px}#qroot section{background:#fff;border-radius:14px;margin:12px;padding:16px;display:flex;flex-direction:column;gap:10px}#qroot h1{margin:0;font-size:20px;color:#1F3A5F}#qroot h2{margin:0;font-size:15px;color:#1F3A5F}#qroot label{font-size:13px;color:#64748B}#qroot input,#qroot textarea{width:100%;min-height:44px;border:1px solid #CBD5E1;border-radius:10px;padding:0 12px;font:inherit;font-size:16px;background:#fff}#qroot textarea{padding:10px 12px;min-height:70px}#qroot .row{display:flex;gap:8px;align-items:center}#qroot .row input{text-align:right}#qroot .chips{display:flex;flex-wrap:wrap;gap:8px}#qroot .chip{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #CBD5E1;background:#fff;color:#334155;font:inherit;font-size:14px}#qroot .chip.on{background:#1F3A5F;border:2px solid #1F3A5F;color:#fff}#qroot .btn{min-height:50px;border:0;border-radius:12px;background:#1F3A5F;color:#fff;font:inherit;font-size:16px;font-weight:700;width:100%}#qroot .btn:disabled{background:#94A3B8}#qroot .btn.sec{background:#fff;color:#1F3A5F;border:2px solid #1F3A5F}#qroot .btn.sm{min-height:44px;font-size:14px;width:auto;padding:0 14px}#qroot .muted{color:#64748B;font-size:13px;line-height:1.6}#qroot .sp{display:flex;justify-content:space-between;align-items:baseline;gap:10px}#qroot .big{font-size:30px;font-weight:700;color:#1F3A5F}#qroot .box{background:#F8FAFC;border-radius:10px;padding:12px;font-size:13px;line-height:1.7;color:#334155}#qroot .scroll{max-height:200px;overflow:auto;border:1px solid #E2E8F0;border-radius:10px;padding:12px;font-size:13px;line-height:1.8;color:#334155}#qroot .pill{display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:700}#qroot .p0{background:#FEF3C7;color:#92400E}#qroot .p1{background:#DCFCE7;color:#166534}#qroot .p2{background:#E2E8F0;color:#475569}#qroot canvas{width:100%;height:150px;border:2px dashed #94A3B8;border-radius:10px;background:#fff;touch-action:none}#qroot .hint{font-size:12px;color:#B45309}#qroot .card{border:1px solid #E2E8F0;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}#qroot .hide{display:none!important}#qroot .tight{gap:8px}#qroot input.fl{width:64px!important;flex:none;text-align:center}#qroot .row2{display:flex;gap:8px}#qroot .row2>*{flex:1;min-width:0}#qroot select{min-height:44px;border:1px solid #CBD5E1;border-radius:10px;font:inherit;font-size:16px;padding:0 8px;background:#fff}#qroot .tight .row{gap:6px}#qroot .tight .chip{min-height:38px;padding:0 12px}'; document.head.appendChild(style);
+  var style=document.createElement('style'); style.textContent='#qroot{font-size:15px;color:#1E293B;background:#F5F7FA;margin:-12px;padding-bottom:30px} #qroot *{box-sizing:border-box} #qroot .banner{background:#FEF9E7;color:#7A5B00;font-size:12px;line-height:1.6;padding:8px 14px}#qroot section{background:#fff;border-radius:14px;margin:12px;padding:16px;display:flex;flex-direction:column;gap:10px}#qroot h1{margin:0;font-size:20px;color:#1F3A5F}#qroot h2{margin:0;font-size:15px;color:#1F3A5F}#qroot label{font-size:13px;color:#64748B}#qroot input,#qroot textarea{width:100%;min-height:44px;border:1px solid #CBD5E1;border-radius:10px;padding:0 12px;font:inherit;font-size:16px;background:#fff}#qroot textarea{padding:10px 12px;min-height:70px}#qroot .row{display:flex;gap:8px;align-items:center}#qroot .row input{text-align:right}#qroot .chips{display:flex;flex-wrap:wrap;gap:8px}#qroot .chip{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #CBD5E1;background:#fff;color:#334155;font:inherit;font-size:14px}#qroot .chip.on{background:#1F3A5F;border:2px solid #1F3A5F;color:#fff}#qroot .btn{min-height:50px;border:0;border-radius:12px;background:#1F3A5F;color:#fff;font:inherit;font-size:16px;font-weight:700;width:100%}#qroot .btn:disabled{background:#94A3B8}#qroot .btn.sec{background:#fff;color:#1F3A5F;border:2px solid #1F3A5F}#qroot .btn.sm{min-height:44px;font-size:14px;width:auto;padding:0 14px}#qroot .muted{color:#64748B;font-size:13px;line-height:1.6}#qroot .sp{display:flex;justify-content:space-between;align-items:baseline;gap:10px}#qroot .big{font-size:30px;font-weight:700;color:#1F3A5F}#qroot .box{background:#F8FAFC;border-radius:10px;padding:12px;font-size:13px;line-height:1.7;color:#334155}#qroot .scroll{max-height:200px;overflow:auto;border:1px solid #E2E8F0;border-radius:10px;padding:12px;font-size:13px;line-height:1.8;color:#334155}#qroot .pill{display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:700}#qroot .p0{background:#FEF3C7;color:#92400E}#qroot .p1{background:#DCFCE7;color:#166534}#qroot .p2{background:#E2E8F0;color:#475569}#qroot canvas{width:100%;height:150px;border:2px dashed #94A3B8;border-radius:10px;background:#fff;touch-action:none}#qroot .hint{font-size:12px;color:#B45309}#qroot .card{border:1px solid #E2E8F0;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}#qroot .hide{display:none!important}#qroot .tight{gap:8px}#qroot input.fl{width:64px!important;flex:none;text-align:center}#qroot .row2{display:flex;gap:8px}#qroot .row2>*{flex:1;min-width:0}#qroot .ymd{display:flex;gap:6px;flex:1.4}#qroot .ymd select{flex:1;min-width:0;padding:0 4px}#qroot .steps{display:flex;gap:8px}#qroot .steps span{flex:1;text-align:center;padding:8px 4px;border-radius:10px;background:#E8ECF3;color:#64748B;font-size:13px;font-weight:700}#qroot .steps span.on{background:#1F3A5F;color:#fff}#qroot select{min-height:44px;border:1px solid #CBD5E1;border-radius:10px;font:inherit;font-size:16px;padding:0 8px;background:#fff}#qroot .tight .row{gap:6px}#qroot .tight .chip{min-height:38px;padding:0 12px}'; document.head.appendChild(style);
   renderApp();
   return { refresh: function(){ loadDefs(); if(screen==='list') renderApp(); } };
 }
