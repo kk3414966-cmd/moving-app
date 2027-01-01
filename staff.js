@@ -621,12 +621,19 @@ async function openPhotos(sid, eid) {
     ${grid('搬前', grp('before'))}${grid('搬完', grp('after'))}${list.length ? '' : '<p class="muted">沒有照片（照片可能還在上傳）。</p>'}
     <button type="button" class="wide" data-s-job="${eid}">‹ 回這趟工作</button>`);
 }
+async function undoDone(id) {
+  const e = db.get('events', id); if (!e?.done) return;
+  if (!confirm(L.undoDonePrompt(e))) return;
+  const r = await L.undoJobDone(id);
+  if (!r.ok) return;
+  C.toast(r.payrollWarned ? '已取消完成。這個月薪水已記入帳本，請再核對薪資表' : '已取消完成，收入已拿掉');
+  C.render(); openCrew(id);
+}
 // 記收入：這趟記成完成、收入記一筆（跟行事曆填金額一樣）；轉帳記到銀行戶頭，其他記現金
 async function recordIncome(eid, v, source) {
   const e = db.get('events', eid); if (!e || e.done) return;
   const payWay = e.payWay && e.payWay !== 'unpaid' ? e.payWay : 'cash';
-  await db.update('events', eid, { done: true, amount: v, payWay, title: /^\s*\$/.test(e.title || '') ? e.title : `$${v} ${e.title || ''}`.trim() });
-  await db.add('transactions', { type: 'income', amount: v, category: '搬家', work: true, biz: '公', account: payWay === 'transfer' ? '銀行戶頭' : '現金', date: e.date, time: e.time || '', note: e.title, eventId: eid, source });
+  await L.completeJob(eid, v, { account: payWay === 'transfer' ? '銀行戶頭' : '現金', source, payWay });
   publishSoon(500);
 }
 // 員工回報收款 → 你確認
@@ -742,6 +749,7 @@ export function openCrew(id) {
     ${e.staffNote ? `<div class="wv-note">⚠ ${esc(e.staffNote).replace(/\n/g, '<br>')}</div>` : ''}
     ${line('👷', peopleOf(e).length ? esc(peopleOf(e).map(s => s.name).join('、')) : '<b class="late">還沒派人</b>')}
     ${e.done ? line('💰', `實收 ${money(e.amount)}${e.payWay ? '　' + PAYWAY[e.payWay] : ''}`) : ''}
+    ${e.done ? `<button type="button" class="wide" data-s-undone="${e.id}">取消完成</button>` : ''}
     ${crew.map(st => staffLine(e, st)).join('')}
     <div class="wv-more">
       <button type="button" data-s-edit="order" data-eid="${e.id}">✏️ 修改</button>
@@ -784,7 +792,7 @@ function exportPayroll() {
 
 // ================= 按鈕 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-edit],[data-s-autonote],[data-s-job],[data-s-xls],[data-s-photos],[data-s-cashok],[data-s-as],[data-s-confirm],[data-s-post],[data-s-postmode],[data-jl-day],[data-jl-week],[data-jl-today]');
+  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-edit],[data-s-autonote],[data-s-job],[data-s-xls],[data-s-photos],[data-s-cashok],[data-s-as],[data-s-confirm],[data-s-post],[data-s-postmode],[data-s-undone],[data-jl-day],[data-jl-week],[data-jl-today]');
   if (!t || !C) return;
   const d = t.dataset, box = t.closest('.crew'), e = box ? db.get('events', box.dataset.sEid) : null;
   if (d.jlDay) { listDay = d.jlDay; listWeek = mondayOf(listDay); C.render(); }
@@ -799,6 +807,7 @@ document.addEventListener('click', async ev => {
   else if (d.sPm) { const [y, m] = payMonth.split('-').map(Number), x = new Date(y, m - 1 + +d.sPm, 1); payMonth = ymd(x).slice(0, 7); if (t.closest('.sv')) C.render(); else openPayroll(payMonth); }
   else if (d.sPhotos) openPhotos(d.sPhotos, d.eid);
   else if (d.sCashok) confirmCash(d.sCashok, d.eid);
+  else if (d.sUndone) undoDone(d.sUndone);
   else if (d.sJob) openCrew(d.sJob);
   else if (d.sXls !== undefined) exportPayroll();
   else if (d.sAs) { const box2 = t.closest('.crew'); box2.querySelectorAll(`[data-s-as][data-sid="${d.sid}"]`).forEach(b => b.classList.toggle('on', b === t)); calcBox(box2); }
