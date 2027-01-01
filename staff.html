@@ -227,6 +227,10 @@ function stepsHtml(j, a) {
 }
 // 薪水：一步一步列出公式（抽成的人）；時薪的人列時數 × 時薪
 function payHtml(j, a) {
+  if (j.slip) {
+    const r = (l, v, cls = '') => `<div class="pl ${cls}"><span>${l}</span><span>${v}</span></div>`;
+    return `<div class="paybox">${r('底薪', money(j.slip.base))}${r('加班', money(j.slip.ot))}${r('獎金', money(j.slip.bonus))}${r('餐費', money(j.slip.meal))}${r('合計', `<b>${money(j.slip.total)}</b>`, 'sum')}</div>`;
+  }
   if (isCom()) {
     if (j.pay == null) return `<div class="paybox">💰 工作完成、老闆確認收款後計算（你的等級 ${esc(j.tier || '')} ${j.pct}%${j.bonus ? `，獨跑加給 ${money(j.bonus)}` : ''}）</div>`;
     const r = (l, v, cls = '') => `<div class="pl ${cls}"><span>${l}</span><span>${v}</span></div>`;

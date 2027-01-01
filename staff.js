@@ -4,9 +4,29 @@
 import * as db from './store.js';
 import * as L from './ledger.js';
 import { ymd } from './parser.js';
+import {
+  usesNewPay, hoursOfCrew, payDay, payMonthJobs, monthCards, helperRatio,
+  planPayrollPosts, manualHelperTxs, JUNK_PARTS, WASTE_PARTS, NEW_PAY_FROM,
+} from './pay.js';
 
 let C; // openModal, closeModal, toast, render, openEvent, modalHead
-export const initStaff = ctx => { C = ctx; };
+export const initStaff = ctx => { C = ctx; injectPayCss(); };
+function injectPayCss() {
+  if (document.getElementById('pay-css')) return;
+  const s = document.createElement('style'); s.id = 'pay-css';
+  s.textContent = `.pay-person{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0;background:#fff}
+.pay-as{display:flex;gap:8px;margin:8px 0}.pay-as button{flex:1;padding:10px}.pay-as button.on{background:var(--navy);color:#fff}
+.pay-both{display:flex;gap:8px;margin:8px 0}.pay-both span{flex:1;background:#f4f6fa;border-radius:10px;padding:8px;text-align:center;font-weight:700}
+.pay-slip{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.pay-slip>b{font-size:17px}.pay-slip>span{float:right;color:var(--muted)}
+.pay-slip div{display:flex;justify-content:space-between;padding:2px 0}.pay-slip .sum{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:700}
+.pay-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:10px 0}
+.pay-card h4{display:flex;justify-content:space-between;margin:0 0 8px}.pay-card h4 span{color:var(--green)}
+.pay-cols{display:grid;grid-template-columns:1fr 1fr;gap:6px}.pay-cols div{background:#f4f6fa;border-radius:10px;padding:8px}
+.pay-cols b{display:block;font-size:18px}
+.pay-job{display:block;width:100%;text-align:left;margin-top:6px}`;
+  document.head.appendChild(s);
+}
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round(+n || 0)).toLocaleString('zh-TW');
@@ -37,16 +57,41 @@ export const linkOf = st => {
 // ---- 時數：自己填的 > 員工按的開始／結束 > 預設 3 小時 ----
 const ackOf = (st, eid) => db.boardGet(st?.token)?.acks?.[eid] || {};
 function hoursOf(e, c) {
+  if (usesNewPay(e.date)) return hoursOfCrew(c, ackOf(staffById(c.sid), e.id));
   if (+c.hours > 0) return +c.hours;
   const a = ackOf(staffById(c.sid), e.id);
   if (a.start && a.end) { const h = (new Date(a.end) - new Date(a.start)) / 36e5; if (h > 0) return Math.round(h * 2) / 2; }
   return rules().tempHours;
+}
+const payAsOf = (c, st) => c?.payAs || (isCom(st) ? 'com' : 'hour');
+const staffPct = st => st?.pct ?? tierPct(st?.tier);
+function dayJobsOf(e) {
+  const list = db.all('events').filter(x => x.type === 'job' && x.date === e.date);
+  return list.some(x => x.id === e.id) ? list.map(x => x.id === e.id ? e : x) : [...list, e];
+}
+function payCtx(trial = {}) {
+  return { staffById, ackOf: (sid, eid) => ackOf(staffById(sid), eid), trial };
 }
 
 // ---- 一趟工作的薪水 ----
 // ov＝試算用的暫時數字（不存）：amount 收款、pct {員工: %}、hours {員工: 時數}；有填收款就算，沒完成也能試算
 const has = v => v !== undefined && v !== null && v !== '';
 export function jobPay(e, ov = {}) {
+  if (usesNewPay(e.date)) return jobPayNew(e, ov);
+  return jobPayOld(e, ov);
+}
+function jobPayNew(e, ov = {}) {
+  const trial = { amount: {}, hours: {}, pct: {}, bonus: {} };
+  if (has(ov.amount)) trial.amount[e.id] = +ov.amount;
+  if (ov.hours) trial.hours[e.id] = ov.hours;
+  if (ov.pct) trial.pct[e.id] = ov.pct;
+  if (ov.bonus) trial.bonus[e.id] = ov.bonus;
+  const P = payDay(dayJobsOf(e), payCtx(trial)).find(x => x.id === e.id);
+  const temps = P.people.filter(p => p.payAs === 'hour');
+  const coms = P.people.filter(p => p.payAs === 'com');
+  return { ...P, temps, coms, tempCost: P.helperCost, cost: P.kmCost, perf: P.distributable, n: coms.length, km: P.km, kmCost: P.kmCost };
+}
+function jobPayOld(e, ov = {}) {
   const crew = (e.crew || []).map(c => ({ ...c, st: staffById(c.sid) })).filter(c => c.st);
   const temps = crew.filter(c => !isCom(c.st)).map(c => { const hours = has(ov.hours?.[c.sid]) ? +ov.hours[c.sid] : hoursOf(e, c), wage = +c.wage || 0; return { ...c, hours, wage, pay: Math.round(hours * wage) }; });
   const tempCost = temps.reduce((s, c) => s + c.pay, 0);
@@ -103,7 +148,17 @@ export const staffByName = n => {
   const list = staffList();
   return list.find(s => s.name === n) || list.find(s => s.name.startsWith(n) || n.startsWith(s.name)) || list.find(s => s.name.includes(n)) || null;
 };
-const crewEntry = (st, old = {}) => isCom(st) ? { sid: st.id, pct: old.pct ?? tierPct(st.tier) } : { sid: st.id, wage: old.wage ?? (+st.wage || 0), hours: +old.hours || 0 };
+const crewEntry = (st, old = {}) => ({
+  sid: st.id,
+  pct: old.pct ?? staffPct(st),
+  wage: old.wage ?? (+st.wage || 0),
+  hours: +old.hours || 0,
+  payAs: old.payAs || (isCom(st) ? 'com' : 'hour'),
+  bonus: +old.bonus || 0,
+  junkParts: old.junkParts || JUNK_PARTS.map(p => p[0]),
+  wasteParts: old.wasteParts || WASTE_PARTS.map(p => p[0]),
+  clockIn: old.clockIn || '', clockOut: old.clockOut || '', hoursSet: !!old.hoursSet,
+});
 export async function assignCrew(eid, sids) {
   const e = db.get('events', eid); if (!e || !sids.length) return;
   const old = new Map((e.crew || []).map(c => [c.sid, c]));
@@ -190,16 +245,49 @@ export function crewHtml(e) {
   <div class="ev-pane" data-pane="pay"><h4 class="pane-h">💰 這趟薪水</h4>
     <div class="pc-out" data-s-outs></div>
     <p class="muted" data-s-sum></p>
-    <div class="paycalc"><h5>試算 <small class="muted">改數字馬上重算</small></h5>
+    ${usesNewPay(e.date) ? newPayFields(e, list, on) : `<div class="paycalc"><h5>試算 <small class="muted">改數字馬上重算</small></h5>
       <div class="pc-row"><span>收款</span><input type="number" min="0" inputmode="numeric" data-s-amt value="${amt0}" placeholder="${e.done ? '' : '還沒完成，可填預估'}"></div>
       <div class="pc-row"><span>外縣市來回公里</span><input type="number" min="0" inputmode="numeric" data-s-km value="${esc(e.km || '')}" placeholder="台中市內 0"></div>
       <div class="pc-row"><span>其他成本</span><input type="number" min="0" inputmode="numeric" data-s-extra value="${esc(e.extraCost || '')}" placeholder="0"></div>
       ${list.map(st => { const c = on.get(st.id) || crewEntry(st); return `<div class="pc-row ${on.has(st.id) ? '' : 'hide'}" data-s-row-of="${st.id}"><span>${esc(st.name)}</span>
         ${isCom(st) ? `<span class="pc-in"><input type="number" min="0" max="100" class="inline" data-s-pct="${st.id}" value="${c.pct}"> %</span>`
           : `<span class="pc-in"><input type="number" min="0" step="0.5" class="inline" data-s-hours="${st.id}" value="${+c.hours || ''}" placeholder="${hoursOf(e, c)}"> 小時</span>`}</div>`; }).join('')}
-    </div>
+    </div>`}
   </div>
   <button type="button" class="primary wide" data-s-save>儲存工作單</button>
+  </div>`;
+}
+const hmLocal = iso => { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return String(iso).slice(11, 16); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const isoOn = (date, hm) => hm ? new Date(`${date}T${hm}:00`).toISOString() : '';
+function newPayFields(e, list, on) {
+  const amt0 = e.done && +e.amount ? +e.amount : '';
+  const out = e.outCity != null ? !!e.outCity : +e.km > 0;
+  const parts = (sid, key, defs, cur) => defs.map(([id, , name]) => `<label class="chip-r"><input type="checkbox" data-s-part="${key}" data-sid="${sid}" value="${id}" ${cur.includes(id) ? 'checked' : ''}><span>${name}</span></label>`).join('');
+  return `<div class="paycalc"><h5>這趟收入與油資 <small class="muted">沒拆的話，整筆實收當搬家業績</small></h5>
+    <div class="pc-row"><span>收款</span><input type="number" min="0" inputmode="numeric" data-s-amt value="${amt0}" placeholder="${e.done ? '' : '還沒完成，可填預估'}"></div>
+    <div class="pc-row"><span>搬家</span><input type="number" min="0" data-s-move value="${esc(e.payMove || '')}" placeholder="空白＝用收款"></div>
+    <div class="pc-row"><span>清運</span><input type="number" min="0" data-s-junk value="${esc(e.payJunk || '')}" placeholder="0"></div>
+    <div class="pc-row"><span>廢棄物</span><input type="number" min="0" data-s-waste value="${esc(e.payWaste || '')}" placeholder="0"></div>
+    <div class="pc-row"><span>打包</span><input type="number" min="0" data-s-pack value="${esc(e.payPack || '')}" placeholder="0"></div>
+    <div class="pc-row"><span>資源回收</span><input type="number" min="0" data-s-recycle value="${esc(e.payRecycle || '')}" placeholder="0"></div>
+    <label class="check"><input type="checkbox" data-s-outcity ${out ? 'checked' : ''}> 有出外縣市（油資＝來回公里 × 15，無條件捨去到百元）</label>
+    <div class="pc-row"><span>來回公里</span><input type="number" min="0" inputmode="numeric" data-s-km value="${esc(e.km || '')}" placeholder="台中市內免填"></div>
+    ${list.map(st => { const c = on.get(st.id) || crewEntry(st), a = ackOf(st, e.id); const cin = c.clockIn || a.start || '', cout = c.clockOut || a.end || '';
+      return `<div class="pay-person ${on.has(st.id) ? '' : 'hide'}" data-s-row-of="${st.id}">
+        <b>${esc(st.name)}</b>
+        <div class="pc-row"><span>抵達</span><input type="time" data-s-in="${st.id}" value="${hmLocal(cin)}"></div>
+        <div class="pc-row"><span>完成</span><input type="time" data-s-out="${st.id}" value="${hmLocal(cout)}"></div>
+        <div class="pc-row"><span>時數</span><input type="number" min="0" step="0.5" data-s-hours="${st.id}" value="${c.hoursSet ? esc(c.hours) : ''}" placeholder="${hoursOf(e, c) || '0'}"></div>
+        <div class="pc-row"><span>時薪</span><input type="number" min="0" data-s-wage="${st.id}" value="${esc(c.wage ?? st.wage ?? '')}"></div>
+        <div class="pc-row"><span>抽成 %</span><input type="number" min="0" max="100" data-s-pct="${st.id}" value="${esc(c.pct ?? staffPct(st))}"></div>
+        <div class="pc-row"><span>獎金</span><input type="number" min="0" data-s-bonus="${st.id}" value="${esc(c.bonus || '')}" placeholder="0"></div>
+        <div class="pay-as"><button type="button" data-s-as="com" data-sid="${st.id}" class="${payAsOf(c, st) === 'com' ? 'on' : ''}">算抽成</button>
+          <button type="button" data-s-as="hour" data-sid="${st.id}" class="${payAsOf(c, st) === 'hour' ? 'on' : ''}">算時薪</button></div>
+        <div class="muted">清運誰做了哪段</div><div class="wo-pay">${parts(st.id, 'junkParts', JUNK_PARTS, c.junkParts || JUNK_PARTS.map(p => p[0]))}</div>
+        <div class="muted">廢棄物誰做了哪段</div><div class="wo-pay">${parts(st.id, 'wasteParts', WASTE_PARTS, c.wasteParts || WASTE_PARTS.map(p => p[0]))}</div>
+        <div class="pay-both" data-s-both="${st.id}"></div>
+        <button type="button" class="wide" data-s-confirm="${st.id}">確認這人的時間與時數</button>
+      </div>`; }).join('')}
   </div>`;
 }
 // 把畫面上的工作單讀成一筆行程（還沒存），試算和儲存都用這個
@@ -209,35 +297,78 @@ function readBox(box) {
   const crew = [...box.querySelectorAll('[data-s-pick]:checked')].map(i => {
     const st = staffById(i.dataset.sPick), o = (e.crew || []).find(c => c.sid === st.id) || {};
     // 派工當下的抽成 %、時薪記在這趟工作上，之後調整等級不影響已派的工作
-    return isCom(st) ? { sid: st.id, pct: numOr(val(`[data-s-pct="${st.id}"]`), o.pct ?? tierPct(st.tier)) }
+    if (!usesNewPay(e.date)) return isCom(st) ? { sid: st.id, pct: numOr(val(`[data-s-pct="${st.id}"]`), o.pct ?? tierPct(st.tier)) }
       : { sid: st.id, wage: o.wage ?? (+st.wage || 0), hours: +val(`[data-s-hours="${st.id}"]`) || 0 };
+    const hoursRaw = val(`[data-s-hours="${st.id}"]`);
+    const partsOf = key => [...box.querySelectorAll(`[data-s-part="${key}"][data-sid="${st.id}"]:checked`)].map(x => x.value);
+    const asBtn = box.querySelector(`[data-s-as].on[data-sid="${st.id}"]`);
+    return { sid: st.id, pct: numOr(val(`[data-s-pct="${st.id}"]`), o.pct ?? staffPct(st)), wage: numOr(val(`[data-s-wage="${st.id}"]`), o.wage ?? (+st.wage || 0)),
+      hours: hoursRaw === '' ? (+o.hours || 0) : +hoursRaw, hoursSet: hoursRaw !== '' || !!o.hoursSet,
+      payAs: asBtn?.dataset.sAs || o.payAs || (isCom(st) ? 'com' : 'hour'), bonus: +val(`[data-s-bonus="${st.id}"]`) || 0,
+      junkParts: partsOf('junkParts'), wasteParts: partsOf('wasteParts'),
+      clockIn: isoOn(e.date, val(`[data-s-in="${st.id}"]`)) || o.clockIn || '', clockOut: isoOn(e.date, val(`[data-s-out="${st.id}"]`)) || o.clockOut || '' };
   });
   const needBox = box.querySelector('[data-s-need]');
-  return { ...e, crew, km: +val('[data-s-km]') || 0, extraCost: +val('[data-s-extra]') || 0,
+  const rec = { ...e, crew, km: +val('[data-s-km]') || 0, extraCost: +val('[data-s-extra]') || 0,
     needHelp: needBox?.checked ? Math.max(1, Math.round(+val('[data-s-needn]') || 1)) : 0,
     fromAddr: val('[data-s-faddr]').trim(), toAddr: val('[data-s-taddr]').trim(), staffNote: val('[data-s-note]').trim(),
     jobItems: val('[data-s-items]').trim(), payWay: box.querySelector('[data-s-payway]:checked')?.value || '' };
+  if (usesNewPay(e.date)) Object.assign(rec, {
+    payMove: +val('[data-s-move]') || 0, payJunk: +val('[data-s-junk]') || 0, payWaste: +val('[data-s-waste]') || 0,
+    payPack: +val('[data-s-pack]') || 0, payRecycle: +val('[data-s-recycle]') || 0,
+    outCity: !!box.querySelector('[data-s-outcity]')?.checked,
+  });
+  return rec;
 }
 
 // 試算：每個人拿多少、業績怎麼算、公司留下多少（畫面上的數字一改就重算）
 export function calcBox(box) {
   if (!box?.dataset.sEid) return;
   const e = db.get('events', box.dataset.sEid), e2 = readBox(box), amt = box.querySelector('[data-s-amt]').value;
-  const P = jobPay(e2, { ...(amt !== '' ? { amount: +amt } : {}) });
-  for (const row of box.querySelectorAll('[data-s-row-of]')) row.classList.toggle('hide', !box.querySelector(`[data-s-pick="${row.dataset.sRowOf}"]`).checked);
+  const hours = {}, pct = {}, bonus = {};
+  e2.crew.forEach(c => { if (c.hoursSet) hours[c.sid] = +c.hours || 0; if (c.pct != null) pct[c.sid] = +c.pct; bonus[c.sid] = +c.bonus || 0; });
+  const P = jobPay(e2, { ...(amt !== '' ? { amount: +amt } : {}), hours, pct, bonus });
+  for (const row of box.querySelectorAll('[data-s-row-of]')) row.classList.toggle('hide', !box.querySelector(`[data-s-pick="${row.dataset.sRowOf}"]`)?.checked);
   box.querySelectorAll('.cw-row').forEach(r => { const i = r.querySelector('input'); if (i) r.classList.toggle('on', i.checked); });
   const people = [...e2.crew.map(c => ({ ...P.by[c.sid], st: staffById(c.sid) }))];
+  if (P.newRules) {
+    box.querySelector('[data-s-outs]').innerHTML = !people.length ? '<p class="muted">先在「👷 誰去」勾要去的人。</p>'
+      : people.map(x => slipCard(x)).join('') + (P.done ? `<div class="pc-big keep"><span>🏢 公司留下<small>可分配的一半，加上沒分完的 %</small></span><b>${money(P.keep)}</b></div>` : '');
+    box.querySelector('[data-s-sum]').innerHTML = !P.done ? '' : `可分配 ${money(P.distributable)} ＝ 業績 ${money(P.rev.total)}${P.helperCost ? ` − 時薪助手 ${money(P.helperCost)}` : ''}${P.kmCost ? ` − 油資 ${money(P.kmCost)}` : ''}。公司先拿一半 ${money(P.half)}。`;
+    people.forEach(x => {
+      const el = box.querySelector(`[data-s-both="${x.sid}"]`); if (!el) return;
+      const com = previewAs(e2, x.sid, 'com', amt);
+      const hour = previewAs(e2, x.sid, 'hour', amt);
+      el.innerHTML = `<span>抽成 ${com == null ? '—' : money(com)}</span><span>時薪 ${hour == null ? '—' : money(hour)}</span>`;
+    });
+    return;
+  }
   box.querySelector('[data-s-outs]').innerHTML = !people.length ? '<p class="muted">先在「👷 誰去」勾要去的人。</p>'
     : people.map(x => `<div class="pc-big"><span>${esc(x.st.name)}<small>${isCom(x.st) ? `抽成 ${x.pct}%` : `${x.hours} 小時 × ${money(x.wage)}`}</small></span><b>${x.pay != null ? money(x.pay) : '<small>填收款後算</small>'}</b></div>`).join('')
       + (P.done ? `<div class="pc-big keep"><span>🏢 公司留下<small>收款 − 成本 − 所有人薪水</small></span><b>${money(P.keep)}</b></div>` : '');
   box.querySelector('[data-s-sum]').innerHTML = !people.length || !P.done ? ''
     : `${e.done || !amt ? '' : '⚠ 試算（還沒完成）<br>'}業績 ${money(P.perf)} ＝ 收款 ${money(P.amount)}${P.kmCost ? ` − 油資 ${money(P.kmCost)}` : ''}${P.cost - P.kmCost ? ` − 成本 ${money(P.cost - P.kmCost)}` : ''}${P.tempCost ? ` − 時薪 PT ${money(P.tempCost)}` : ''}，÷ ${P.n} 人`;
 }
+function slipCard(x) {
+  const s = x.slip;
+  if (!s) return `<div class="pc-big"><span>${esc(x.st.name)}<small>${x.payAs === 'com' ? `抽成 ${x.pct}%` : `${x.hours} 小時`}</small></span><b><small>填收款或時數後算</small></b></div>`;
+  return `<div class="pay-slip"><b>${esc(x.st.name)}</b><span>${x.payAs === 'com' ? '抽成' : '時薪'}</span>
+    <div>底薪 <b>${money(s.base)}</b></div><div>加班 <b>${money(s.ot)}</b></div><div>獎金 <b>${money(s.bonus)}</b></div><div>餐費 <b>${money(s.meal)}</b></div>
+    <div class="sum">合計 <b>${money(s.total)}</b></div></div>`;
+}
+function previewAs(e, sid, payAs, amt) {
+  const crew = (e.crew || []).map(c => c.sid === sid ? { ...c, payAs } : c);
+  const P = jobPay({ ...e, crew }, amt !== '' ? { amount: +amt } : {});
+  return P.by[sid]?.slip?.total ?? P.by[sid]?.pay ?? null;
+}
 
 export async function saveCrew(box, quiet) {
   const id = box.dataset.sEid; if (!db.get('events', id)) return;
-  const { crew, km, extraCost, needHelp, fromAddr, toAddr, staffNote, jobItems, payWay } = readBox(box);
-  await db.update('events', id, { crew, km, extraCost, needHelp, fromAddr, toAddr, staffNote, jobItems, payWay });
+  const rec = readBox(box);
+  const { crew, km, extraCost, needHelp, fromAddr, toAddr, staffNote, jobItems, payWay } = rec;
+  const patch = { crew, km, extraCost, needHelp, fromAddr, toAddr, staffNote, jobItems, payWay };
+  if (usesNewPay(rec.date)) Object.assign(patch, { payMove: rec.payMove, payJunk: rec.payJunk, payWaste: rec.payWaste, payPack: rec.payPack, payRecycle: rec.payRecycle, outCity: rec.outCity });
+  await db.update('events', id, patch);
   publishSoon(500);
   if (quiet) return;
   C.toast(needHelp && missing(db.get('events', id)) ? '已儲存，助手頁會跳出這趟工作' : unassigned(db.get('events', id)) ? '已儲存（這趟還沒派人）' : '已儲存');
@@ -268,13 +399,14 @@ export function openStaffEditor() {
     <label>外縣市油資：來回每公里 $<input type="number" min="0" data-s-kmrate value="${R.kmRate}" class="inline"></label>
     <label>臨時 PT 沒填時數時，預設算幾小時<input type="number" min="0" step="0.5" data-s-th value="${R.tempHours}" class="inline"></label>
     <label class="check"><input type="checkbox" data-s-photoreq ${R.photoRequired ? 'checked' : ''}> 一定要拍「搬完照片」才能按完成</label>
-    <p class="muted">薪水公式：（收款 − 油資 − 其他成本 − 時薪幫手）÷ 抽成人數 × 等級 %。你自己也在員工名單裡，跟大家一樣算；剩下的是公司留下。員工頁會一步一步列給員工看。</p>
+    <p class="muted">2027 年起：可分配＝各項業績 − 時薪助手 − 外縣市油資。公司先拿一半，抽成的人再拿一半 × 自己的 %。時薪一天超過 9 小時的部分 × 1.33。每人每天餐費 100。2026 年以前的工作仍用舊算法。</p>
     <button type="button" data-s-rules>儲存</button></section>
   <section><h4>員工名單</h4>
     ${list.length ? list.map(st => `<div class="staff-row" data-s-row="${st.id}">
       <input data-f="name" value="${esc(st.name)}" class="inline">
       <select data-f="role">${Object.entries(ROLES).map(([v, t]) => `<option value="${v}" ${st.role === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-      ${isCom(st) ? `<select data-f="tier">${R.tiers.map(t => `<option ${t.name === st.tier ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : `<label class="inline-l">時薪 $<input type="number" min="0" data-f="wage" value="${esc(st.wage || '')}" class="inline"></label>`}
+      ${isCom(st) ? `<select data-f="tier">${R.tiers.map(t => `<option ${t.name === st.tier ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select><label class="inline-l">% <input type="number" min="0" max="100" data-f="pct" value="${esc(st.pct ?? staffPct(st))}" class="inline"></label>` : ''}
+      <label class="inline-l">時薪 $<input type="number" min="0" data-f="wage" value="${esc(st.wage || '')}" class="inline"></label>
       <span class="row"><button type="button" data-s-line="${st.id}">傳連結到賴</button><button type="button" data-s-copy="${st.id}">複製連結</button><button type="button" data-s-open="${st.id}">預覽</button><button type="button" class="danger" data-s-del="${st.id}">刪除</button></span></div>`).join('') : '<p class="muted">還沒有員工。</p>'}
   </section>
   <section><h4>新增員工</h4>
@@ -303,7 +435,8 @@ function boardOf(st) {
         // 客人稱呼只在前一天到隔天顯示
         client: e.date >= addDays(today(), -1) && e.date <= tomorrow ? (e.client || '') : '',
       };
-      if (isCom(st)) Object.assign(j, { pay: me?.pay ?? null, pct: me?.pct ?? 0, tier: st.tier || '', bonus: me?.bonus || 0, amount: P.done ? P.amount : null, cost: P.cost, tempCost: P.tempCost, perf: P.perf, n: P.n });
+      if (P.newRules && me?.slip) Object.assign(j, { pay: me.slip.total, slip: me.slip, payAs: me.payAs, hours: me.hours, wage: me.wage, pct: me.pct, tier: st.tier || '' });
+      else if (isCom(st)) Object.assign(j, { pay: me?.pay ?? null, pct: me?.pct ?? 0, tier: st.tier || '', bonus: me?.bonus || 0, amount: P.done ? P.amount : null, cost: P.cost, tempCost: P.tempCost, perf: P.perf, n: P.n });
       else Object.assign(j, { pay: me?.pay ?? null, hours: me?.hours ?? null, wage: me?.wage ?? 0, hoursSet: !!(+((e.crew || []).find(c => c.sid === st.id) || {}).hours) });
       return j;
     });
@@ -349,9 +482,17 @@ const ym = d => d.slice(0, 7);
 let payMonth = ym(today());
 export function payrollRows(month) {
   const rows = [];
-  for (const e of db.all('events').filter(e => e.type === 'job' && ym(e.date) === month && (e.crew || []).some(c => staffById(c.sid))).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')))) {
+  const jobs = db.all('events').filter(e => e.type === 'job' && ym(e.date) === month && (e.crew || []).some(c => staffById(c.sid))).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+  if (month >= NEW_PAY_FROM) {
+    const pays = payMonthJobs(jobs, payCtx());
+    for (const P of pays) {
+      const e = jobs.find(j => j.id === P.id);
+      for (const c of P.people) rows.push({ e, st: c.st, P, c, com: c.payAs === 'com' });
+    }
+    return rows;
+  }
+  for (const e of jobs) {
     const P = jobPay(e);
-    // 臨時 PT：工作完成或日期已過才算進薪資表；還沒到的先顯示「未完成」
     const past = e.done || e.date <= today();
     for (const c of [...P.temps, ...P.coms]) rows.push({ e, st: c.st, P, c: !isCom(c.st) && !past ? { ...c, pay: null } : c, com: isCom(c.st) });
   }
@@ -364,7 +505,9 @@ export function openPayroll(month = payMonth) {
   C.openModal(`${C.modalHead('💰 薪資表')}${payrollHtml(month)}`);
 }
 function payrollHtml(month) {
-  const rows = payrollRows(month), [y, m] = month.split('-').map(Number);
+  const [y, m] = month.split('-').map(Number);
+  if (month >= NEW_PAY_FROM) return payrollCards(month, y, m);
+  const rows = payrollRows(month);
   const by = new Map(); rows.forEach(r => { if (!by.has(r.st.id)) by.set(r.st.id, []); by.get(r.st.id).push(r); });
   const route = e => `${e.from || ''}${e.to && e.to !== e.from ? '→' + e.to : ''}` || evName(e);
   const total = rows.reduce((s, r) => s + (r.c.pay || 0), 0), waiting = rows.filter(r => r.c.pay == null).length, keep = monthKeep(month);
@@ -377,6 +520,45 @@ function payrollHtml(month) {
     </tbody></table></section>`; }).join('')}
   <p class="muted">點任一行可以打開那趟工作，改數字試算。</p>
   <button type="button" class="wide" data-s-xls>📥 匯出 Excel</button>`}`;
+}
+function payrollCards(month, y, m) {
+  const jobs = db.all('events').filter(e => e.type === 'job' && ym(e.date) === month);
+  const cards = monthCards(payMonthJobs(jobs.filter(e => (e.crew || []).length), payCtx()), staffById);
+  const helper = cards.reduce((s, c) => s + c.total, 0);
+  const income = L.monthStats(month).workIncome;
+  const ratio = helperRatio(helper, income);
+  return `<div class="pay-nav"><button type="button" data-s-pm="-1">‹</button><b>${y} 年 ${m} 月</b><button type="button" data-s-pm="1">›</button></div>
+    <div class="pay-sum"><div>幫手成本 <b>${money(helper)}</b> ÷ 本月工作收入 <b>${money(income)}</b></div>
+    <div>${ratio == null ? '這個月還沒有工作收入' : `佔收入 <b>${Math.round(ratio * 1000) / 10}%</b>`}</div></div>
+    ${cards.map(c => `<section class="pay-card"><h4>${esc(c.name)} <span>${money(c.total)}</span></h4>
+      <div class="pay-cols"><div>底薪<b>${money(c.base)}</b></div><div>加班<b>${money(c.ot)}</b></div><div>獎金<b>${money(c.bonus)}</b></div><div>餐費<b>${money(c.meal)}</b></div></div>
+      ${c.jobs.map(j => `<button type="button" class="pay-job" data-s-job="${j.eid}">${md(j.date)}　合計 ${money(j.slip.total)}</button>`).join('')}
+    </section>`).join('') || '<p class="muted">這個月還沒有算出來的薪水。</p>'}
+    <button type="button" class="primary wide" data-s-post>記入帳本</button>
+    <button type="button" class="wide" data-s-xls>📥 匯出 Excel</button>`;
+}
+async function postPayroll(mode) {
+  const month = payMonth;
+  const jobs = db.all('events').filter(e => e.type === 'job' && ym(e.date) === month);
+  const cards = monthCards(payMonthJobs(jobs, payCtx()), staffById);
+  const posts = planPayrollPosts({ month, cards, txs: db.all('transactions'), mode, date: today().slice(0, 7) === month ? today() : `${month}-28` });
+  for (const p of posts) {
+    const { update, ...row } = p;
+    if (db.get('transactions', p.id)) await db.update('transactions', p.id, row);
+    else await db.add('transactions', row);
+  }
+  C.toast(mode === 'skip' ? '這次沒有記帳' : `已記入 ${posts.length} 筆幫手薪水`);
+  openPayroll(month);
+}
+function askPostPayroll() {
+  const manual = manualHelperTxs(db.all('transactions'), payMonth);
+  if (!manual.length) return postPayroll('full');
+  const sum = manual.reduce((s, t) => s + (+t.amount || 0), 0);
+  C.openModal(`${C.modalHead('這個月已經有手動幫手帳')}
+    <p>這個月已經有 ${manual.length} 筆手動「幫手」，合計 ${money(sum)}。要怎麼記入薪水？</p>
+    <button type="button" class="wide" data-s-postmode="skip">不記</button>
+    <button type="button" class="wide" data-s-postmode="diff">只補差額</button>
+    <button type="button" class="primary wide" data-s-postmode="full">仍要記</button>`);
 }
 
 // ================= 打卡紀錄（老闆看）=================
@@ -555,7 +737,7 @@ function exportPayroll() {
 
 // ================= 按鈕 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-edit],[data-s-autonote],[data-s-job],[data-s-jobs],[data-s-xls],[data-s-photos],[data-s-cashok]');
+  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-edit],[data-s-autonote],[data-s-job],[data-s-jobs],[data-s-xls],[data-s-photos],[data-s-cashok],[data-s-as],[data-s-confirm],[data-s-post],[data-s-postmode]');
   if (!t || !C) return;
   const d = t.dataset, box = t.closest('.crew'), e = box ? db.get('events', box.dataset.sEid) : null;
   if (d.sEditor !== undefined) openStaffEditor();
@@ -570,6 +752,10 @@ document.addEventListener('click', async ev => {
   else if (d.sJob) openCrew(d.sJob);
   else if (d.sJobs) { jobsFilter = d.sJobs; C.render(); }
   else if (d.sXls !== undefined) exportPayroll();
+  else if (d.sAs) { const box2 = t.closest('.crew'); box2.querySelectorAll(`[data-s-as][data-sid="${d.sid}"]`).forEach(b => b.classList.toggle('on', b === t)); calcBox(box2); }
+  else if (d.sConfirm) { const box2 = t.closest('.crew'); const hours = box2.querySelector(`[data-s-hours="${d.sConfirm}"]`); if (hours && hours.value === '') hours.value = hours.placeholder || '0'; await saveCrew(box2, true); C.toast('已把時間和時數寫進這趟工作'); openEdit(box2.dataset.sEid, 'pay'); }
+  else if (d.sPost !== undefined) askPostPayroll();
+  else if (d.sPostmode) postPayroll(d.sPostmode);
   else if (d.sSave !== undefined) saveCrew(box);
   else if (d.sLine) { const st = staffById(d.sLine); if (st) sendLine(lineText(st, e || db.get('events', d.eid))); }
   else if (d.sCopy) { const st = staffById(d.sCopy); if (st) copy(linkOf(st)); }
@@ -583,7 +769,8 @@ document.addEventListener('click', async ev => {
   } else if (d.sAdd !== undefined) {
     const name = document.querySelector('#s-new-name').value.trim(), role = document.querySelector('#s-new-role').value;
     if (!name) return C.toast('先打名字');
-    const st = { id: 's' + Date.now().toString(36), name, role, token: newToken(), ...(role === 'temp' ? { wage: 200 } : { tier: rules().tiers[rules().tiers.length - 1].name }) };
+    const tier = rules().tiers[rules().tiers.length - 1];
+    const st = { id: 's' + Date.now().toString(36), name, role, token: newToken(), wage: role === 'temp' ? 200 : 280, ...(role === 'temp' ? {} : { tier: tier.name, pct: tier.pct }) };
     await saveStaff([...staffList(), st]); C.toast(`已新增 ${name}`); openStaffEditor();
   } else if (d.sRules !== undefined) {
     const R = rules();
@@ -602,7 +789,7 @@ document.addEventListener('change', async ev => {
   const f = ev.target.dataset.f, v = ev.target.value;
   const list = staffList().map(s => {
     if (s.id !== row.dataset.sRow) return s;
-    const n = { ...s, [f]: f === 'wage' ? +v || 0 : v.trim() };
+    const n = { ...s, [f]: (f === 'wage' || f === 'pct') ? +v || 0 : v.trim() };
     if (f === 'role') { if (v === 'temp') { delete n.tier; n.wage = n.wage || 200; } else n.tier = n.tier || rules().tiers[rules().tiers.length - 1].name; }
     return n;
   });
