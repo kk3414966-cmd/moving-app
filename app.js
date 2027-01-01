@@ -19,7 +19,7 @@ const today = () => ymd(new Date());
 const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); return ymd(new Date(y, m - 1 + n, 1)).slice(0, 7); };
 
-const state = { tab: 'chat', calYm: today().slice(0, 7), calMode: 'month', selDay: today(), statsYm: today().slice(0, 7), statsTab: 'work', statsCat: '', statsBiz: '公', statsAcc: '', pending: null, busy: '' };
+const state = { tab: 'chat', calYm: today().slice(0, 7), calMode: 'month', selDay: today(), statsYm: today().slice(0, 7), statsCat: '', statsBiz: '公', statsAcc: '', pending: null, busy: '' };
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -143,15 +143,10 @@ function leadTip(evs, pick) {
   return `<div class="tip"><div class="tip-h">${evs.length} 件・${pick ? '直接選客源就會存' : '點一筆可以看／修改'}</div>${rows}</div>`;
 }
 
-// 統計分三頁：工作／個人／卡費；每一筆都能點回行事曆那一天
+// 統計同一頁：用全部／公／私和帳戶篩選；選了某張卡就顯示本月應繳
 function txTitle(t) {
   const ev = t.eventId && db.get('events', t.eventId);
   return ev ? evTitle(ev) : (t.note || t.category);
-}
-function detailRows(list) {
-  return list.sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).map(t => `<tr data-day="${t.date}" class="link-row">
-    <td>${md(t.date)}<small>（${WEEK[new Date(t.date + 'T00:00:00').getDay()]}）</small></td><td class="ttl">${esc(txTitle(t))}<small>${esc(t.category)}</small></td>
-    <td class="${t.type === 'income' ? 'g' : 'r'}">${t.type === 'income' ? '+' : '-'}${money(t.amount)}</td></tr>`).join('');
 }
 const txAcc = t => t.account || '現金';
 const txSum = list => list.reduce((a, t) => a + (+t.amount || 0), 0);
@@ -216,42 +211,78 @@ function statsAccGroups(list) {
 function statsFold(title, body) {
   return `<details class="stat-fold"><summary>${title}</summary>${body}</details>`;
 }
+function cardBillRows(bills) {
+  return BANKS.filter(b => ACTIVE_BANKS.includes(b) || bills.bills[b] || bills.paidBy[b]).map(b => `<tr><td>${b}</td><td>${money(bills.bills[b])}${bills.estimated[b] ? '<small>估計</small>' : ''}</td>
+      <td>${bills.dueDate[b] ? md(bills.dueDate[b]) : ''}</td><td>${bills.paidBy[b] ? '已繳 ' + money(bills.paidBy[b]) : ''}</td></tr>`).join('');
+}
+function cardPeriodTxs(card, prev) {
+  return db.all('transactions').filter(t => t.account === card && t.date.slice(0, 7) === prev && t.type !== 'transfer');
+}
 
 function statsView() {
   db.ensureMonths(state.statsYm, 6); // 舊月份、近 6 個月趨勢：沒讀過的才去讀
-  const ym = state.statsYm, s = L.monthStats(ym), code = L.codes(), bills = L.cardBills(ym), tab = state.statsTab || 'work';
+  const ym = state.statsYm, s = L.monthStats(ym), code = L.codes(), bills = L.cardBills(ym);
   const trend = [-5, -4, -3, -2, -1, 0].map(n => { const m = ymAdd(ym, n); return { m, s: L.monthStats(m) }; });
   const txs = statsMonthTxs(ym);
-  const head = `<div class="month-nav"><button data-stats="-1">‹</button><h2>${ym.replace('-', ' 年 ')} 月</h2><button data-stats="1">›</button></div>
-    <div class="stab">${[['work', '工作'], ['personal', '個人'], ['card', '卡費']].map(([k, t]) => `<button data-stab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const biz = state.statsBiz || '', acc = state.statsAcc || '';
+  const showWork = biz !== '私';
+  const filtered = statsFiltered(ym);
+  const inc = filtered.filter(t => t.type === 'income'), exp = filtered.filter(t => t.type === 'expense');
+  const income = txSum(inc), cost = txSum(exp), net = income - cost;
+  const pers = txs.filter(t => t.biz !== '公');
+  const persInc = pers.filter(t => t.type === 'income'), otherIncome = txSum(persInc);
+  const left = s.workNet + otherIncome - s.personal;
+  const days = {};
+  for (const t of filtered) {
+    const d = days[t.date] ||= { inc: 0, cost: 0 };
+    if (t.type === 'income') d.inc += +t.amount; else d.cost += +t.amount;
+  }
+  const mJobs = db.all('events').filter(e => e.type === 'job' && (e.date || '').slice(0, 7) === ym);
+  const leadMap = {}; const leadMissingList = [];
+  for (const e of mJobs) { if (!e.lead) { leadMissingList.push(e); continue; } const o = leadMap[e.lead] ||= { n: 0, sum: 0, evs: [] }; o.n++; o.evs.push(e); if (e.done) o.sum += +e.amount || 0; }
+  const leadRows = Object.entries(leadMap).sort((a, b) => b[1].n - a[1].n);
+  const svc = Object.entries(s.service).sort((a, b) => b[1].count - a[1].count);
+  const cardOn = L.isCard(acc);
+  const cardCharges = cardOn ? cardPeriodTxs(acc, bills.prev) : [];
+  const head = `<div class="month-nav"><button data-stats="-1">‹</button><h2>${ym.replace('-', ' 年 ')} 月</h2><button data-stats="1">›</button></div>`;
 
-  if (tab === 'work') {
-    const filtered = statsFiltered(ym);
-    const inc = filtered.filter(t => t.type === 'income'), exp = filtered.filter(t => t.type === 'expense');
-    const income = txSum(inc), cost = txSum(exp), net = income - cost;
-    const days = {};
-    for (const t of filtered) {
-      const d = days[t.date] ||= { inc: 0, cost: 0 };
-      if (t.type === 'income') d.inc += +t.amount; else d.cost += +t.amount;
-    }
-    const mJobs = db.all('events').filter(e => e.type === 'job' && (e.date || '').slice(0, 7) === ym);
-    const leadMap = {}; const leadMissingList = [];
-    for (const e of mJobs) { if (!e.lead) { leadMissingList.push(e); continue; } const o = leadMap[e.lead] ||= { n: 0, sum: 0, evs: [] }; o.n++; o.evs.push(e); if (e.done) o.sum += +e.amount || 0; }
-    const leadRows = Object.entries(leadMap).sort((a, b) => b[1].n - a[1].n);
-    const svc = Object.entries(s.service).sort((a, b) => b[1].count - a[1].count);
-    return `${head}${statsFilterBar(ym)}
-    <section><h3>淨利</h3>
+  return `${head}${statsFilterBar(ym)}
+    ${cardOn ? `<section><h3>${esc(acc)} 本月應繳</h3>
+      <table class="formula">
+        <tr><td>應繳${bills.estimated[acc] ? ' <small class="muted">估計</small>' : ''}</td><td>${money(bills.bills[acc] || 0)}</td></tr>
+        ${bills.dueDate[acc] ? `<tr><td>截止日</td><td>${md(bills.dueDate[acc])}</td></tr>` : ''}
+        ${bills.paidBy[acc] ? `<tr><td>已繳</td><td>${money(bills.paidBy[acc])}</td></tr>` : ''}
+      </table>
+      <p class="muted">${bills.estimated[acc] ? '還沒抓到帳單，先用上個月刷的錢估。' : '照銀行帳單上的「本期應繳」。'}繳完在對話框打「繳${esc(acc)} 金額」。</p>
+      <h4>${bills.prev.replace('-', '/')} 月刷的 <small class="muted">點一筆可以改</small></h4>
+      ${statsRecList(cardCharges)}
+    </section>` : ''}
+    ${biz === '私' ? `<section><h3>這個月剩多少</h3>
+      <table class="formula">
+        <tr><td>工作淨利（收入扣掉成本）</td><td class="g">${money(s.workNet)}</td></tr>
+        ${otherIncome ? `<tr><td>＋ 其他收入</td><td class="g">${money(otherIncome)}</td></tr>` : ''}
+        <tr><td>－ 個人花費</td><td class="r">${money(s.personal)}</td></tr>
+        <tr class="total"><td>＝ 這個月存下來</td><td>${money(left)}</td></tr>
+      </table></section>` : `<section><h3>淨利</h3>
       <table class="formula">
         <tr><td>收入</td><td class="g">${money(income)}</td></tr>
         <tr><td>成本</td><td class="r">${money(cost)}</td></tr>
         <tr class="total"><td>＝ 淨利</td><td>${money(net)}</td></tr>
       </table>
-      <p class="muted">工作 ${s.jobs} 件（完成 ${s.jobsDone}）｜3.5 噸 ${s.truck['3.5']} 次、2.7 噸 ${s.truck['2.7']} 次</p>
-    </section>
+      ${showWork ? `<p class="muted">工作 ${s.jobs} 件（完成 ${s.jobsDone}）｜3.5 噸 ${s.truck['3.5']} 次、2.7 噸 ${s.truck['2.7']} 次</p>` : ''}
+    </section>`}
     <section><h3>分類 <small class="muted">點一列看明細，再點一筆可以改</small></h3>
       ${statsGroupRows(statsCatGroups(filtered))}
     </section>
-    ${statsFold('每天明細 <small class="muted">點一下看那天的行事曆</small>',
+    ${!acc ? `<section><h3>付款方式 <small class="muted">點一列看這張卡／現金的明細</small></h3>
+      ${statsGroupRows(statsAccGroups(filtered))}
+    </section>` : ''}
+    ${!cardOn ? statsFold('本月要繳的卡費',
+      `<p class="muted">照銀行帳單上的「本期應繳」；還沒抓到帳單的標「估計」（用上個月刷的錢估）。選上面某一張卡，可以看這張卡的應繳和刷卡明細。</p>
+      <table><tr><th>卡</th><th>應繳</th><th>截止日</th><th></th></tr>${cardBillRows(bills)}
+      <tr class="total"><td>合計</td><td>${money(bills.total)}</td><td></td><td></td></tr></table>
+      <p class="muted">繳完在對話框打「繳台新 12000」，會記成轉帳，不會重複算成花費。</p>`) : ''}
+    ${showWork ? `${statsFold('每天明細 <small class="muted">點一下看那天的行事曆</small>',
       `<table><tr><th>日期</th><th>收入</th><th>成本</th><th>淨賺</th></tr>
       ${Object.keys(days).sort().map(d => `<tr data-day="${d}" class="link-row"><td>${md(d)}<small>（${WEEK[new Date(d + 'T00:00:00').getDay()]}）</small></td>
         <td class="g">${days[d].inc ? money(days[d].inc) : ''}</td><td class="r">${days[d].cost ? money(days[d].cost) : ''}</td><td><b>${money(days[d].inc - days[d].cost)}</b></td></tr>`).join('') || '<tr><td colspan="4" class="muted">這個月沒有資料</td></tr>'}</table>`)}
@@ -262,40 +293,7 @@ function statsView() {
     ${statsFold('服務項目',
       `<table><tr><th>服務</th><th>次數</th><th>平均收</th></tr>
       ${svc.map(([k, v]) => `<tr><td>${esc(k)} ${esc(code[k] || '')}</td><td>${v.count}</td><td>${v.done ? money(v.total / v.done) : '—'}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">沒有工作</td></tr>'}</table>`)}
-    ${statsFold('近 6 個月淨利', bars(trend.map(t => ({ l: +t.m.slice(5) + '月', v: t.s.workNet }))))}`;
-  }
-
-  if (tab === 'personal') {
-    const pers = txs.filter(t => t.biz !== '公');
-    const persInc = pers.filter(t => t.type === 'income'), otherIncome = txSum(persInc);
-    const left = s.workNet + otherIncome - s.personal;
-    const filtered = statsFiltered(ym);
-    return `${head}${statsFilterBar(ym)}
-    <section><h3>這個月剩多少</h3>
-      <table class="formula">
-        <tr><td>工作淨利（收入扣掉成本）</td><td class="g">${money(s.workNet)}</td></tr>
-        ${otherIncome ? `<tr><td>＋ 其他收入</td><td class="g">${money(otherIncome)}</td></tr>` : ''}
-        <tr><td>－ 個人花費</td><td class="r">${money(s.personal)}</td></tr>
-        <tr class="total"><td>＝ 這個月存下來</td><td>${money(left)}</td></tr>
-      </table></section>
-    <section><h3>分類 <small class="muted">點一列看明細，再點一筆可以改</small></h3>
-      ${statsGroupRows(statsCatGroups(filtered))}
-    </section>
-    <section><h3>付款方式 <small class="muted">點一列看這張卡／現金的明細</small></h3>
-      ${statsGroupRows(statsAccGroups(filtered))}
-    </section>
-    ${statsFold('近 6 個月個人花費', bars(trend.map(t => ({ l: +t.m.slice(5) + '月', v: t.s.personal }))))}`;
-  }
-
-  return `${head}
-  <section><h3>本月要繳的卡費</h3><p class="muted">照銀行帳單上的「本期應繳」；還沒抓到帳單的標「估計」（用上個月刷的錢估）。</p>
-    <table><tr><th>卡</th><th>應繳</th><th>截止日</th><th></th></tr>${BANKS.filter(b => ACTIVE_BANKS.includes(b) || bills.bills[b] || bills.paidBy[b]).map(b => `<tr><td>${b}</td><td>${money(bills.bills[b])}${bills.estimated[b] ? '<small>估計</small>' : ''}</td>
-      <td>${bills.dueDate[b] ? md(bills.dueDate[b]) : ''}</td><td>${bills.paidBy[b] ? '已繳 ' + money(bills.paidBy[b]) : ''}</td></tr>`).join('')}
-      <tr class="total"><td>合計</td><td>${money(bills.total)}</td><td></td><td></td></tr></table>
-    <p class="muted">繳完在對話框打「繳台新 12000」，會記成轉帳，不會重複算成花費。</p></section>
-  <section><h3>刷卡明細 <small class="muted">點一下看那天的行事曆</small></h3>
-    ${BANKS.map(b => { const l = db.all('transactions').filter(t => t.account === b && t.source === 'Gmail' && t.date.slice(0, 7) === bills.prev);
-      return l.length ? `<h4>${b}（${bills.prev.replace('-', '/')} 月刷的）</h4><table>${detailRows(l)}</table>` : ''; }).join('') || '<p class="muted">還沒有從 Gmail 抓到刷卡紀錄</p>'}</section>`;
+    ${statsFold('近 6 個月淨利', bars(trend.map(t => ({ l: +t.m.slice(5) + '月', v: t.s.workNet }))))}` : statsFold('近 6 個月個人花費', bars(trend.map(t => ({ l: +t.m.slice(5) + '月', v: t.s.personal }))))}`;
 }
 
 // ================= 修改視窗 =================
@@ -767,7 +765,7 @@ document.addEventListener('click', async e => {
     ht.classList.toggle('open'); return;
   }
   if (!ht) document.querySelectorAll('.has-tip.open').forEach(x => x.classList.remove('open'));
-  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-stab],[data-scat],[data-sbiz],[data-sacc],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],#gear');
+  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-scat],[data-sbiz],[data-sacc],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],#gear');
   if (!t) return;
   const d = t.dataset;
   if (t.id === 'gear') return settingsView();
@@ -776,11 +774,6 @@ document.addEventListener('click', async e => {
   else if (d.edit) { const [col, id] = d.edit.split(':'); editRecord(col, id); }
   else if (d.ev) CAL.openItem(d.ev);
   else if (d.stats) { state.statsYm = ymAdd(state.statsYm, +d.stats); state.statsCat = ''; render(); }
-  else if (d.stab) {
-    state.statsTab = d.stab; state.statsCat = ''; state.statsAcc = '';
-    state.statsBiz = d.stab === 'personal' ? '私' : d.stab === 'work' ? '公' : '';
-    render(); window.scrollTo(0, 0);
-  }
   else if (d.sbiz !== undefined) { state.statsBiz = d.sbiz; state.statsCat = ''; render(); }
   else if (d.sacc !== undefined) { state.statsAcc = d.sacc; state.statsCat = ''; render(); }
   else if (d.scat !== undefined) { state.statsCat = state.statsCat === d.scat ? '' : d.scat; render(); }

@@ -253,10 +253,7 @@ main:has(.tmonth) .cal-head, main:has(.tweekview) .cal-head { padding: 0 8px; }
 .seg.txt { font-weight: 600; }
 .tc .dn { line-height: 16px; }
 /* 統計 */
-.stab { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 6px 0; position: sticky; top: 50px; z-index: 4; }
-.stab button { flex: 1; border: none; border-radius: 0; padding: 10px 0; font-size: 16px; }
-.stab button.on { background: var(--navy); color: #fff; font-weight: 700; }
-.sfilters { margin: 8px 0 4px; }
+.sfilters { margin: 8px 0 4px; position: sticky; top: 50px; z-index: 4; background: var(--bg); padding: 4px 0; }
 .sfilters .chips { margin-bottom: 6px; }
 .sfilters .chips button { min-height: 36px; padding: 6px 12px; }
 .st-block { border-bottom: 1px solid var(--line); }
@@ -287,7 +284,7 @@ td.ttl { text-align: left !important; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .chips button { font-size: 13px; padding: 4px 10px; border-radius: 14px; }
 .chips button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
-@media (min-width: 900px) { main:has(.stab) { max-width: 1000px; } }
+@media (min-width: 900px) { main:has(.sfilters) { max-width: 1000px; } }
 /* 電腦版：行事曆滿版、格子和字都放大 */
 @media (min-width: 900px) {
   main:has(.tmonth), main:has(.tweekview) { max-width: none; padding: 8px 20px 80px; }
