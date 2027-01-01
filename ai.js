@@ -5,13 +5,13 @@ import { ymd, parseRoute, parseCode, CONTACTS } from './parser.js';
 
 export const aiReady = () => !!workerUrl && navigator.onLine;
 
-export async function askClaude(task, text) {
+export async function askClaude(task, text, today) {
   if (!workerUrl) throw new Error('還沒設定 Claude（Worker 網址）');
   if (!navigator.onLine) throw new Error('目前沒有網路');
   const res = await fetch(workerUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await idToken() },
-    body: JSON.stringify({ task, text, today: ymd(new Date()), categories: all('categories').map(c => c.name) }),
+    body: JSON.stringify({ task, text, today: today || ymd(new Date()), categories: all('categories').map(c => c.name) }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || '連線失敗');

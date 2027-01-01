@@ -342,10 +342,10 @@ function settingsView() {
       <select id="bill-bank">${ACTIVE_BANKS.map(b => `<option>${b}</option>`).join('')}</select><input type="file" accept=".csv,.xls,.xlsx,.pdf" id="bill-file"></label>
   </section>
   </details>
-  <details class="set-grp"><summary><b>✉️ Gmail 自動記帳</b><small>讀取刷卡通知、PDF 密碼</small></summary>
+  <details class="set-grp"><summary><b>✉️ Gmail 自動記帳</b><small>讀取信用卡帳單、PDF 密碼</small></summary>
   <section><h4>Gmail 自動記帳</h4>
-    <p class="muted">${st.gmailLinked ? '已連結過 Gmail。' : '尚未連結。'}只要求「唯讀」權限，只搜尋四家銀行的信，不會要你的 Gmail 密碼。</p>
-    <div class="row"><button class="primary" data-act="gmail">讀取 Gmail 刷卡紀錄（最近 40 天）</button>
+    <p class="muted">${st.gmailLinked ? '已連結過 Gmail。' : '尚未連結。'}只要求「唯讀」權限，只搜尋四家銀行的信用卡帳單，不會要你的 Gmail 密碼。刷卡通知信和廣告信不會匯入。</p>
+    <div class="row"><button class="primary" data-act="gmail">讀取 Gmail 信用卡帳單（最近 40 天）</button>
       <button data-act="gmail-reset">清除後全部重新抓（最近 90 天）</button>
       <button data-act="gmail-history">抓以前的帳單（90 天以前，全部）</button></div>
     <p class="muted">信用卡電子帳單 PDF 的密碼（多半是身分證字號），只存在你自己的資料裡：</p>
@@ -517,15 +517,19 @@ function openCategoryEditor() {
 
 // 匯入確認清單（Gmail／帳單檔）
 function reviewImport(items, title, extra = {}) {
-  const { bills = [], replaceIds = [] } = extra, skip = new Set(replaceIds);
+  const { bills = [], replaceIds: rawReplace = [] } = extra, replaceIds = [...rawReplace], skip = new Set(replaceIds);
   const errors = items.filter(x => x.error), list = items.filter(x => !x.error);
   // 套用「名稱有 X → 分類 Y」的規則，公私照分類的設定
-  list.forEach(x => { const r = L.ruleOf(x.note); x.dup = L.findDuplicate(x, skip); x.category = r?.category || x.category; x.biz = r?.biz || x.biz || L.bizFor(x, x.date) || '私'; });
+  list.forEach(x => {
+    const r = L.ruleOf(x.note);
+    for (const w of L.weakerMatches(x, db.all('transactions'), skip)) { skip.add(w.id); replaceIds.push(w.id); }
+    x.dup = L.findDuplicate(x, skip); x.category = r?.category || x.category; x.biz = r?.biz || x.biz || L.bizFor(x, x.date) || '私';
+  });
   const cats = L.categories().map(c => c.name);
   openModal(`<h3>${esc(title)}</h3>
     ${errors.map(e => `<p class="warn">${esc(e.error)}</p>`).join('')}
     ${bills.length ? `<div class="item"><b>帳單應繳金額</b>${bills.map(b => `<div>${esc(b.bank)}：${money(b.amount)}${b.dueDate ? `（${md(b.dueDate)} 前繳）` : ''}</div>`).join('')}</div>` : ''}
-    ${replaceIds.length ? `<p class="muted">有帳單的期間，之前從刷卡通知記的 ${replaceIds.length} 筆會換成帳單上的明細，不會重複算。</p>` : ''}
+    ${replaceIds.length ? `<p class="muted">有 ${replaceIds.length} 筆舊的刷卡通知、手動或雲端發票紀錄會換成這次的卡片明細，不會重複算。</p>` : ''}
     <p class="muted">共 ${list.length} 筆，${list.filter(x => x.dup).length} 筆疑似重複（已取消勾選）。看過、改好分類後按確認。</p>
     <div class="imp">${list.map((x, i) => `<div class="item ${x.dup ? 'dup' : ''}"><label class="check"><input type="checkbox" data-pick="${i}" ${x.dup ? '' : 'checked'}>
       ${md(x.date)} ${x.type === 'income' ? '退款 ' : ''}${money(x.amount)}｜${esc(x.account)}｜${esc(x.note)}</label>
@@ -579,9 +583,10 @@ async function importBillFile(file, bank) {
     const pw = db.settings().pdfPasswords || {};
     const text = await F.fileToText(file, [pw[bank], pw.all]);
     toast('整理消費明細中…');
-    const found = await askClaude('statement', `卡別：${bank}\n${text.slice(0, 55000)}`);
-    reviewImport(found.map((it, i) => ({ type: it.kind === 'income' ? 'income' : 'expense', amount: it.amount, date: it.date, time: it.time, category: it.category,
-      account: bank, note: it.merchant || it.title, source: '匯入檔', externalId: `${file.name}#${i}` })).filter(x => x.amount > 0), `${bank} 帳單匯入`);
+    const found = await askClaude('statement', `卡別：${bank}\n分期付款（第N期、N/M期）的 date 請用本期入帳日或結帳日，不要用原始消費日。\n${text.slice(0, 55000)}`);
+    const rows = found.map((it, i) => ({ type: it.kind === 'income' ? 'income' : 'expense', amount: it.amount, date: it.date, time: it.time, category: it.category,
+      account: bank, note: it.merchant || it.title, title: it.title, source: '匯入檔', externalId: `${file.name}#${i}` })).filter(x => x.amount > 0);
+    reviewImport(G.fixInstallmentDates(rows, text, file.name, '').map(({ title, ...rest }) => rest), `${bank} 帳單匯入`);
   } catch (e) { toast(e.message); }
 }
 

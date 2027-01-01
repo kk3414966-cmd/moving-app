@@ -311,12 +311,28 @@ export function recent(n = 40) {
   return list.sort((a, b) => (b.rec.createdAt || '').localeCompare(a.rec.createdAt || '')).slice(0, n).reverse();
 }
 
-// 去重：同帳戶、同金額、日期差 2 天內
-export function findDuplicate(tx, skip = new Set()) {
-  const list = db.all('transactions').filter(t => !skip.has(t.id));
-  if (tx.externalId && list.some(t => t.externalId === tx.externalId)) return true;
-  return list.some(t => t.account === tx.account && +t.amount === +tx.amount && t.type === tx.type &&
-    Math.abs(new Date(t.date) - new Date(tx.date)) <= 2 * 864e5);
+// 去重：同帳戶、同金額、日期差 2 天內（年份差一年、月日相同也算，避免 12 月通知被記成隔年）
+export const cardSourced = t => t.source === 'Gmail' || t.source === '匯入檔';
+export const weakSourced = t => t.source === '手動' || t.source === '雲端發票';
+export function nearDate(a, b) {
+  if (!a || !b) return false;
+  if (Math.abs(new Date(a) - new Date(b)) <= 2 * 864e5) return true;
+  return a.slice(5) === b.slice(5) && Math.abs(+a.slice(0, 4) - +b.slice(0, 4)) === 1;
+}
+export function weakerMatches(tx, list, skip = new Set()) {
+  if (!cardSourced(tx)) return [];
+  return list.filter(t => !skip.has(t.id) && weakSourced(t) && +t.amount === +tx.amount && t.type === tx.type && nearDate(t.date, tx.date) &&
+    (t.account === tx.account || t.account === '現金' || t.source === '雲端發票'));
+}
+export function findDuplicate(tx, skip = new Set(), list = db.all('transactions')) {
+  const rows = list.filter(t => !skip.has(t.id));
+  if (tx.externalId && rows.some(t => t.externalId === tx.externalId)) return true;
+  return rows.some(t => {
+    if (+t.amount !== +tx.amount || t.type !== tx.type || !nearDate(t.date, tx.date)) return false;
+    // 匯入刷卡時，手動現金／雲端發票讓路，留下卡片這筆
+    if (cardSourced(tx) && weakSourced(t)) return false;
+    return t.account === tx.account;
+  });
 }
 
 // 客源選項（可在設定裡自己改名稱）
