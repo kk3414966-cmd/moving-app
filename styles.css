@@ -392,8 +392,9 @@ input.inline { display: inline-block; width: 140px !important; padding: 3px 6px;
 .seg3 button.m-公 { background: #2ecc87; } .seg3 button.m-day { background: #47b2f7; } .seg3 button.m-私 { background: #f35f8c; }
 .kws { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .kw { display: inline-flex; align-items: center; gap: 2px; background: #eef1f7; border-radius: 14px; padding: 2px 4px 2px 10px; font-size: 13px; }
-.kw button { border: none; background: none; padding: 0 5px; font-size: 12px; color: var(--muted); }
+.kw button { border: none; background: none; padding: 0; min-width: 44px; min-height: 44px; font-size: 18px; color: var(--muted); }
 .kw button:hover { color: var(--red); }
+.kw-toggle { width: 100%; margin-top: 6px; min-height: 44px; text-align: left; }
 .kw-add { width: 150px !important; font-size: 13px; padding: 4px 8px; border-radius: 14px; border-style: dashed; }
 .add-row { display: flex; gap: 6px; margin-top: 8px; }
 .add-row input { flex: 1; width: auto; border-style: dashed; }

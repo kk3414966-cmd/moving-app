@@ -436,6 +436,7 @@ function renderLeadBox() {
 // 一張卡片一個分類：名稱、公帳／私帳、關鍵字（點 ✕ 刪、打字按 Enter 加）
 const BIZ_MODES = [['公', '公帳'], ['day', '有工作那天算公'], ['私', '私帳']];
 let delArm = ''; // 按了垃圾桶、等確認的那個分類
+const catOpen = new Set(); // 點分類才展開關鍵字
 async function addCategory(kind) {
   const i = document.querySelector(`[data-cat-new="${kind}"]`), name = (i?.value || '').trim();
   if (!name) { toast('先打分類名稱'); i?.focus(); return false; }
@@ -455,8 +456,9 @@ function openCategoryEditor() {
           : `<button class="icon-btn" data-cat-arm="${c.id}" title="刪除分類">🗑</button>`}</div>
       ${delArm === c.id ? `<p class="warn sm-note">${(n => n ? `以前的 ${n} 筆會改到「${c.kind === 'income' ? '其他收入' : '其他支出'}」` : '這個分類沒有記過帳')(db.all('transactions').filter(t => t.category === c.name).length)}</p>` : ''}
       <div class="seg3">${modes.map(([m, t]) => `<button data-cat-biz="${c.id}|${m}" class="${mode === m ? 'on m-' + m : ''}">${t}</button>`).join('')}</div>
-      <div class="kws">${(c.keywords || []).map((k, i) => `<span class="kw">${esc(k)}<button data-kw-del="${c.id}|${i}">✕</button></span>`).join('')}
-        <input class="kw-add" data-kw-add="${c.id}" placeholder="＋ 加關鍵字，按 Enter"></div></div>`;
+      <button type="button" class="kw-toggle" data-cat-toggle="${c.id}">關鍵字 ${(c.keywords || []).length} 個 ${catOpen.has(c.id) ? '▲' : '▼'}</button>
+      ${catOpen.has(c.id) ? `<div class="kws">${(c.keywords || []).map((k, i) => `<span class="kw">${esc(k)}<button data-kw-del="${c.id}|${i}" aria-label="刪除關鍵字">✕</button></span>`).join('')}
+        <input class="kw-add" data-kw-add="${c.id}" placeholder="＋ 加關鍵字，按 Enter"></div>` : ''}</div>`;
   };
   const group = (title, list, kind) => `<h4>${title}</h4><div class="cat-list">${list.map(card).join('')}</div>
     <div class="add-row"><input data-cat-new="${kind}" placeholder="新${kind === 'income' ? '收入' : '支出'}分類的名稱，例如：淘寶">
@@ -474,11 +476,12 @@ function openCategoryEditor() {
   if (open) $('#modal-body').scrollTop = keep;
   const body = $('#modal-body');
   body.onclick = async e => {
-    const b = e.target.closest('[data-cat-biz],[data-cat-del],[data-cat-arm],[data-cat-keep],[data-kw-del],[data-cat-add],[data-rule-del],[data-back]');
+    const b = e.target.closest('[data-cat-biz],[data-cat-del],[data-cat-arm],[data-cat-keep],[data-kw-del],[data-cat-add],[data-rule-del],[data-back],[data-cat-toggle]');
     if (!b) return;
     const d = b.dataset;
     if (d.back !== undefined) { delArm = ''; return settingsView(); }
-    if (d.catArm) delArm = d.catArm;
+    if (d.catToggle) { if (catOpen.has(d.catToggle)) catOpen.delete(d.catToggle); else catOpen.add(d.catToggle); }
+    else if (d.catArm) delArm = d.catArm;
     else if (d.catKeep !== undefined) delArm = '';
     else if (d.catBiz) {
       const [id, mode] = d.catBiz.split('|'), c = db.get('categories', id);
@@ -491,6 +494,7 @@ function openCategoryEditor() {
       if (!await addCategory(d.catAdd)) return;
     } else if (d.catDel) {
       const c = db.get('categories', d.catDel), fallback = c.kind === 'income' ? '其他收入' : '其他支出';
+      if (!confirm(`確定刪除分類「${c.name}」？`)) { delArm = ''; openCategoryEditor(); return; }
       delArm = '';
       if (c.name === fallback) toast(`「${fallback}」不能刪`);
       else {
@@ -511,6 +515,7 @@ function openCategoryEditor() {
     if (!i) return;
     e.preventDefault();
     const kw = i.value.trim(), c = db.get('categories', i.dataset.kwAdd);
+    catOpen.add(c.id);
     if (kw && !(c.keywords || []).includes(kw)) await db.update('categories', c.id, { keywords: [...(c.keywords || []), kw] });
     openCategoryEditor();
     document.querySelector(`[data-kw-add="${c.id}"]`)?.focus();
