@@ -19,7 +19,7 @@ const today = () => ymd(new Date());
 const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); return ymd(new Date(y, m - 1 + n, 1)).slice(0, 7); };
 
-const state = { tab: 'chat', calYm: today().slice(0, 7), calMode: 'month', selDay: today(), statsYm: today().slice(0, 7), pending: null, busy: '' };
+const state = { tab: 'chat', calYm: today().slice(0, 7), calMode: 'month', selDay: today(), statsYm: today().slice(0, 7), pending: null, busy: '', chatDays: 3 };
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -69,9 +69,17 @@ function chatView() {
   const banners = [];
   if (d <= 10 && unpaid.length) banners.push(`<div class="banner" data-go="stats">💳 本月要繳卡費 ${money(bills.total)}（${unpaid.map(b => `${b} ${money(bills.bills[b])}`).join('、')}）</div>`);
   if (open) banners.push(`<div class="banner warn" data-go="cal">⚠ 有 ${open} 筆過去的工作還沒記收入</div>`);
-  // 同一句話記出來的幾筆放在一起
+  // 同一句話記出來的幾筆放在一起。先只顯示最近幾天，更早的按「載入更多」
+  const days = state.chatDays || 3;
+  const from = ymd(new Date(Date.now() - (days - 1) * 864e5));
+  const allRecent = L.recent(400);
+  const shown = allRecent.filter(it => {
+    const day = it.rec.createdAt ? ymd(new Date(it.rec.createdAt)) : (it.rec.date || '');
+    return !day || day >= from;
+  });
+  const hasMore = shown.length < allRecent.length;
   const groups = [];
-  for (const it of L.recent(60)) {
+  for (const it of shown) {
     const g = groups[groups.length - 1], key = `${it.rec.raw || it.rec.id}|${(it.rec.createdAt || '').slice(0, 16)}`;
     if (g && g.key === key) g.items.push(it); else groups.push({ key, raw: it.rec.raw, at: it.rec.createdAt, items: [it] });
   }
@@ -85,6 +93,8 @@ function chatView() {
   }).join('');
   const examples = ['-120晚餐', '+500 回收紙箱', '1105 14:00 03.西屯太平0.3 王小明 賴', '老婆上課 1109、10、11'];
   return `<div class="chat-wrap"><div class="chat">${banners.join('')}
+    <div class="chat-tools"><button type="button" data-chat-search>🔍 搜尋行程與收支</button></div>
+    ${hasMore ? '<button type="button" class="wide" data-chat-more>載入更多</button>' : ''}
     <div id="log">${log || `<div class="welcome"><div class="w-ico">💬</div><h3>打一句話就記好了</h3><p class="muted">支出、收入、工作、行程都打在下面，按 Enter 存檔。點一點試試看：</p>
       <div class="ex">${examples.map(x => `<button data-prefill="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`}</div>
     ${state.busy ? `<div class="msg bot"><div class="typing">${esc(state.busy)}</div></div>` : ''}</div>${chatPanel()}</div>`;
@@ -708,7 +718,10 @@ function render() {
   $('#composer').classList.toggle('hide', state.tab !== 'chat');
   $('#shortcuts').innerHTML = recentTx().map(t => `<button data-sc="${t.id}">${esc(txLabel(t))}</button>`).join('');
   $('#net').textContent = navigator.onLine ? '' : '離線中';
-  if (state.tab === 'chat') { const log = $('#log'); if (log) log.scrollTop = log.scrollHeight; window.scrollTo(0, document.body.scrollHeight); }
+  if (state.tab === 'chat') {
+    if (state.chatKeep) { state.chatKeep = false; window.scrollTo(0, 0); }
+    else { const log = $('#log'); if (log) log.scrollTop = log.scrollHeight; window.scrollTo(0, document.body.scrollHeight); }
+  }
   else if (state.lastTab !== state.tab) window.scrollTo(0, 0);
   state.lastTab = state.tab;
 }
@@ -742,10 +755,12 @@ document.addEventListener('click', async e => {
     ht.classList.toggle('open'); return;
   }
   if (!ht) document.querySelectorAll('.has-tip.open').forEach(x => x.classList.remove('open'));
-  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-stab],[data-scat],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],#gear');
+  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-stab],[data-scat],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],[data-chat-search],[data-chat-more],#gear');
   if (!t) return;
   const d = t.dataset;
   if (t.id === 'gear') return settingsView();
+  if (d.chatSearch !== undefined) return CAL.openSearch();
+  if (d.chatMore !== undefined) { state.chatDays = (state.chatDays || 3) + 7; state.chatKeep = true; render(); return; }
   if (d.tab) { state.tab = d.tab; render(); if (d.tab === 'chat') $('#input').focus(); }
   else if (d.go) { state.tab = d.go; render(); }
   else if (d.edit) { const [col, id] = d.edit.split(':'); editRecord(col, id); }

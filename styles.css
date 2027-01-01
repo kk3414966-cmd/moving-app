@@ -36,6 +36,9 @@ nav button { flex: 1; border: none; border-radius: 0; padding: 10px 0; color: va
 nav button.on { color: var(--navy); font-weight: 700; box-shadow: inset 0 3px 0 var(--navy); }
 
 /* 對話框 */
+.chat-tools { display: flex; margin-bottom: 8px; }
+.chat-tools button { width: 100%; min-height: 44px; }
+[data-chat-more] { margin-bottom: 8px; }
 #log { display: flex; flex-direction: column; gap: 8px; }
 .bubble { background: var(--card); border-radius: 12px; padding: 9px 12px; border: 1px solid var(--line); cursor: pointer; }
 .bubble small { display: block; color: var(--muted); }

@@ -558,7 +558,7 @@ export function openLabelEditor(back) {
 // ================= 搜尋 =================
 // 行程和收支都找得到；找到的收支可以「全部一起改」分類、公私（例：打 FACEBK → 一次改成廣告費／公帳）
 let searchQ = '', searchTx = [];
-function openSearch(q0 = '') {
+export function openSearch(q0 = '') {
   C.openModal(`<div class="sheet-head"><h3>搜尋</h3><button data-close>✕</button></div>
     <input id="c-q" placeholder="客人名字、地點、店名（例：FACEBK）" autocomplete="off" value="${esc(q0)}"><div id="c-res"></div>`);
   const q = document.querySelector('#c-q'), res = document.querySelector('#c-res');
