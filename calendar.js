@@ -572,7 +572,7 @@ export function openSearch(q0 = '') {
     const hit = db.all('events').filter(e => `${e.title} ${e.note || ''}`.toLowerCase().includes(k)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60);
     const txs = db.all('transactions').filter(t => !t.eventId && `${t.note || ''} ${t.category || ''} ${t.memo || ''}`.toLowerCase().includes(k)).sort((a, b) => b.date.localeCompare(a.date));
     searchTx = txs.map(t => t.id);
-    const d2 = d => d.slice(2).replace(/-/g, '/');
+    const d2 = d => d.slice(0, 4) === today().slice(0, 4) ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : `${d.slice(0, 4)}/${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
     res.innerHTML = (hit.length ? `<h4 class="day-sec">行程 <small class="muted">${hit.length} 筆</small></h4>` : '')
       + hit.map(e => `<div class="trow" data-c-ev="${e.id}"><span class="tt-time">${d2(e.date)}</span><span class="bar" style="background:${colorOf(e)}"></span><span class="tt-title">${esc(evTitle(e))}</span></div>`).join('')
       + (txs.length ? `<h4 class="day-sec">收支 <small class="muted">${txs.length} 筆</small><button class="primary sm" data-c-bulk="search">全部一起改</button></h4>` : '')
