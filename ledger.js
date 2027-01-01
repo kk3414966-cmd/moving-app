@@ -360,6 +360,51 @@ export function findDuplicate(tx, skip = new Set(), list = db.all('transactions'
   });
 }
 
+// 完成一趟工作：改成已完成、標題前面寫實收、收入只留一筆（再按一次完成不會重複記）
+const isPayrollTx = t => t && (t.source === '薪資' || String(t.payrollKey || '').startsWith('薪資|') || String(t.id || '').startsWith('pay-'));
+const jobIncomeTxs = id => db.all('transactions').filter(t => t.eventId === id && t.type === 'income');
+// 完成時自動記的那筆：連著這趟、分類是搬家。自己另外記的收入（沒連這趟、或分類不是搬家）不動
+export const autoJobIncome = (job, t) => t && t.type === 'income' && t.eventId === job.id && t.category === '搬家';
+export const payrollPostedForJob = job => {
+  const month = String(job?.date || '').slice(0, 7);
+  if (!month) return false;
+  return db.all('transactions').some(t => isPayrollTx(t) && (
+    String(t.payrollKey || '').includes(`|${month}|`) || String(t.id || '').startsWith(`pay-${month}-`) || String(t.date || '').slice(0, 7) === month
+  ));
+};
+export function undoDonePrompt(job) {
+  let msg = '確定要取消完成嗎？這趟會改回還沒做，完成時自動記的那筆收入會拿掉。自己另外記的帳不會動。';
+  if (payrollPostedForJob(job)) msg += '\n這個月的薪水已經記入帳本。取消完成不會刪那筆薪水，請之後到薪資表核對。';
+  return msg;
+}
+export async function completeJob(id, amount, { account = '現金', source = '手動', payWay } = {}) {
+  const j = db.get('events', id);
+  if (!j || j.type !== 'job') return null;
+  const amt = Math.round(+amount || 0);
+  if (!(amt > 0)) return null;
+  const title = /^\s*\$/.test(j.title || '') ? j.title : `$${amt} ${j.title || ''}`.trim();
+  const patch = { done: true, amount: amt, title };
+  if (payWay) patch.payWay = payWay;
+  await db.update('events', id, patch);
+  const job = db.get('events', id);
+  const auto = jobIncomeTxs(id).find(t => autoJobIncome(job, t));
+  if (auto) await db.update('transactions', auto.id, { amount: amt, date: job.date, time: job.time || '', note: auto.note || j.title });
+  else await db.add('transactions', { type: 'income', amount: amt, category: '搬家', work: true, biz: '公', account, date: job.date, time: job.time || '', note: j.title, eventId: id, source });
+  return db.get('events', id);
+}
+export async function undoJobDone(id) {
+  const j = db.get('events', id);
+  if (!j || !j.done) return { ok: false, reason: 'not-done' };
+  const removed = [];
+  for (const t of jobIncomeTxs(id).filter(t => autoJobIncome(j, t))) {
+    await db.remove('transactions', t.id);
+    removed.push(t.id);
+  }
+  const title = String(j.title || '').replace(/^\s*\$[\d,]+\s+/, '');
+  await db.update('events', id, { done: false, amount: 0, title, doneRaw: '' });
+  return { ok: true, removed, payrollWarned: payrollPostedForJob(j) };
+}
+
 // 客源選項（可在設定裡自己改名稱）
 export const DEFAULT_LEADS = ['回頭客', '粉專', 'Google 地圖', 'Google 廣告', '社團', '朋友介紹', 'AI 推薦', '其他'];
 // 標題最後的來源字（地／回／粉）→ 客源。賴＝LINE 是回覆管道，不是客源，所以不填。

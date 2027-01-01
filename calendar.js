@@ -255,7 +255,7 @@ export function openEvent(id) {
     <div class="ev-meta"><span><i style="background:${lb.color}"></i>${esc(lb.name)}</span>${e.repeat ? `<span>🔁 ${REPEAT[e.repeat] || e.repeat}</span>` : ''}</div>
     ${e.type === 'job' ? `<p class="muted">${e.truck} 噸｜${(e.services || []).map(s => esc(code[s] || s)).join('、')}${e.from ? `｜${esc(e.from)}→${esc(e.to)}` : ''}${e.fromFloor !== '' && e.fromFloor != null ? `｜樓層 ${esc(e.fromFloor)}→${esc(e.toFloor)}` : ''}${e.contact ? '｜' + esc(e.contact) : ''}</p>
       <label class="lead-pick">客源 <select data-lead="${e.id}">${L.leadOptions(e.lead)}</select></label>
-      ${e.done ? `<p><span class="tag ok">實收 ${money(e.amount)}</span></p>` : `<div class="row ${isLate(e) ? 'late' : ''}"><input type="number" inputmode="numeric" placeholder="實收金額" data-amt="${e.id}"><button class="primary" data-c-done="${e.id}">完成</button></div>`}` : ''}
+      ${e.done ? `<p><span class="tag ok">實收 ${money(e.amount)}</span></p><button type="button" class="wide" data-c-undone="${e.id}">取消完成</button>` : `<div class="row ${isLate(e) ? 'late' : ''}"><input type="number" inputmode="numeric" placeholder="實收金額" data-amt="${e.id}"><button class="primary" data-c-done="${e.id}">完成</button></div>`}` : ''}
     ${e.note ? `<div class="note">${esc(e.note)}</div>` : ''}
     <div class="row"><button class="primary" data-c-edit="${e.id}">編輯</button><button data-c-dup="${e.id}">複製行程</button><button data-c-copy="${e.id}">複製文字</button><button class="danger" data-c-del="${e.id}">刪除</button></div>`);
 }
@@ -263,10 +263,18 @@ export function openEvent(id) {
 async function markDone(id) {
   const amt = +document.querySelector(`[data-amt="${id}"]`).value;
   if (!amt) return C.toast('請輸入實收金額');
-  const j = db.get('events', id);
-  await db.update('events', id, { done: true, amount: amt, title: /^\s*\$/.test(j.title || '') ? j.title : `$${amt} ${j.title || ''}`.trim() });
-  await db.add('transactions', { type: 'income', amount: amt, category: '搬家', work: true, biz: '公', account: '現金', date: j.date, time: j.time || '', note: j.title, eventId: id, source: '手動' });
+  await L.completeJob(id, amt);
   C.toast('已標記完成'); openEvent(id); C.render();
+}
+async function undoDone(id) {
+  const j = db.get('events', id); if (!j?.done) return;
+  if (!confirm(L.undoDonePrompt(j))) return;
+  const r = await L.undoJobDone(id);
+  if (!r.ok) return;
+  C.toast(r.payrollWarned ? '已取消完成。這個月薪水已記入帳本，請再核對薪資表' : '已取消完成，收入已拿掉');
+  C.render();
+  if (document.querySelector('#evform')) openForm(id);
+  else openEvent(id);
 }
 
 // 標題最前面的金額（$5000、舊暗碼 9-5）：跟「實收金額」欄位是同一個東西，改哪邊都一樣
@@ -321,6 +329,7 @@ export function openForm(id, date, copyFrom, txId) {
     <div class="f-row mo"><span id="acc-l">付款</span><select name="account">${opt(accs, tx0 ? (tx0.type === 'transfer' ? tx0.to : tx0.account || '現金') : (L.isCard(db.settings().defaultAccount) ? db.settings().defaultAccount : '現金'))}</select></div>
     <div class="f-row col"><span>備註</span><textarea name="note" rows="4" placeholder="備註">${esc(e.note || '')}</textarea></div>
     <p class="muted ev">做完填「實收金額」按保存，就會記收入，行程會留在行事曆上。（在標題最前面打 $3000 也一樣）</p>
+    ${id && src?.type === 'job' && src.done ? `<button type="button" class="wide" data-c-undone="${id}">取消完成</button>` : ''}
     ${id ? `<div class="row ev"><button type="button" data-c-dup="${id}">複製行程</button><button type="button" data-c-copy="${id}">複製文字</button></div>` : ''}
     ${id ? `<button type="button" class="danger wide" data-c-del="${id}">刪除這筆</button>` : txId ? '<button type="button" class="danger wide" data-tx-del>刪除這筆</button>' : ''}
   </form>`);
@@ -584,7 +593,7 @@ function openSearch(q0 = '') {
 
 // ================= 點擊 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-c-pub],[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv],[data-c-show],[data-c-pick],[data-c-pickon],[data-c-bulk],[data-c-bulkset],[data-c-bulkok]');
+  const t = ev.target.closest('[data-c-pub],[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-undone],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv],[data-c-show],[data-c-pick],[data-c-pickon],[data-c-bulk],[data-c-bulkset],[data-c-bulkok]');
   if (!t) return;
   ev.stopPropagation();
   const d = t.dataset, st = C.state;
@@ -629,6 +638,7 @@ document.addEventListener('click', async ev => {
     C.toast('已刪除'); C.closeModal(); C.render();
   }
   else if (d.cDone) markDone(d.cDone);
+  else if (d.cUndone) undoDone(d.cUndone);
   else if (d.cMode) { st.calMode = d.cMode; st.weekOff = 0; C.render(); }
   else if (d.cShow) { st.calShow = d.cShow; try { localStorage.calShow = d.cShow; } catch { } C.render(); }
   else if (d.cToday !== undefined) { st.calYm = today().slice(0, 7); st.selDay = today(); st.weekOff = 0; C.render(); }
