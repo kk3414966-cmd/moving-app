@@ -255,6 +255,33 @@ export async function setBoard(token, data) {
   if (mode === 'local') return saveBoardsLocal();
   await fs.setDoc(fs.doc(db, 'staffBoards', token), JSON.parse(JSON.stringify(data)), { merge: true });
 }
+// 老闆重設某一趟的打卡：只拿掉出發／抵達／完成和位置，收到、照片、回報收款留著。
+// 不能用 merge 寫整份 acks（merge 清不掉舊欄位），所以跟員工頁一樣用 update 換掉這一趟。
+export async function clearBoardAckSteps(token, eid) {
+  if (!token || !eid) return {};
+  const cur = boardCache.get(token) || {};
+  const prev = { ...(cur.acks?.[eid] || {}) };
+  const next = {};
+  if (prev.got) next.got = prev.got;
+  if (prev.want) next.want = prev.want;
+  if (prev.wantAt) next.wantAt = prev.wantAt;
+  if (prev.photos) next.photos = prev.photos;
+  if (prev.cash) next.cash = prev.cash;
+  if (mode === 'local') {
+    boardCache.set(token, { ...cur, acks: { ...(cur.acks || {}), [eid]: next } });
+    saveBoardsLocal(); notify(); return next;
+  }
+  const del = fs.deleteField();
+  await fs.updateDoc(fs.doc(db, 'staffBoards', token), {
+    [`acks.${eid}.depart`]: del,
+    [`acks.${eid}.start`]: del,
+    [`acks.${eid}.end`]: del,
+    [`acks.${eid}.loc`]: del,
+  });
+  boardCache.set(token, { ...cur, acks: { ...(cur.acks || {}), [eid]: next } });
+  notify();
+  return next;
+}
 // 員工拍的照片：staffBoards/{代碼}/photos（一張一筆，壓縮過的 JPEG）
 export async function boardPhotos(token, eid) {
   if (!token) return [];

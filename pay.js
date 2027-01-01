@@ -33,7 +33,9 @@ export function hoursBetween(start, end) {
 export function hoursOfCrew(c, ack = {}) {
   if (c && c.hoursSet && n(c.hours) >= 0 && c.hours !== '' && c.hours != null) return n(c.hours);
   if (n(c?.hours) > 0) return n(c.hours);
-  const start = c?.clockIn || ack.start, end = c?.clockOut || ack.end;
+  // null＝老闆把抵達／完成清空，不要再回頭用打卡時間
+  const start = c?.clockIn === null ? '' : (c?.clockIn || ack.start);
+  const end = c?.clockOut === null ? '' : (c?.clockOut || ack.end);
   return hoursBetween(start, end);
 }
 
