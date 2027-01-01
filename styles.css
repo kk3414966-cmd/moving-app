@@ -463,6 +463,12 @@ button.sm { padding: 3px 10px; font-size: 13px; white-space: nowrap; }
 .set-grp > section { padding: 4px 16px 12px; }
 .set-grp > section { border: 0; box-shadow: none; background: transparent; border-radius: 0; margin: 0; border-top: 1px solid var(--line); }
 .set-grp > section:first-of-type { border-top: 0; }
+.set-sub { border-top: 1px solid var(--line); padding: 4px 0 8px; }
+.set-sub > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.set-sub > summary h4 { margin: 8px 0; }
+.set-grp > .set-sub { padding: 4px 16px 12px; }
+.ev-more { border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px 8px; margin: 8px 0; }
+.ev-more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--navy); font-weight: 700; }
 
 .cms-catlist { max-height: 55vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px 6px; background: #fff; }
 .cms-catlist h5 { position: sticky; top: 0; margin: 0; padding: 10px 0 6px; background: #fff; font-size: 14px; z-index: 1; }

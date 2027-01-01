@@ -313,9 +313,11 @@ export function openForm(id, date, copyFrom, txId) {
     <div class="f-row ev"><span>結束</span><div><input type="date" name="endDate" value="${endO.date}"></div></div>
     <div class="f-row ev tm"><span>結束時間</span><div><span class="tp" data-tp="endTime" data-v="${endO.time}"></span></div></div>
     <div class="f-row tm"><span>時制</span><div><button type="button" class="link" data-c-tf>${tfLabel()}</button></div></div>
+    <details class="ev-more ev"><summary>重複、標籤、客源</summary>
     <div class="f-row ev"><span>重複</span><select name="repeat">${Object.entries(REPEAT).map(([v, t]) => `<option value="${v}" ${(e.repeat || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="f-row ev"><span>客源</span><select name="lead">${L.leadOptions(e.lead)}</select></div>
     <div class="f-row col ev"><span class="row-between">標籤<button type="button" class="link" data-c-labels>✎ 編輯標籤</button></span><div class="labels">${L.labels().map(l => `<label class="lb"><input type="radio" name="label" value="${l.id}" ${curLabel === l.id ? 'checked' : ''}><i style="background:${l.color}"></i>${esc(l.name || '　')}</label>`).join('')}</div></div>
+    </details>
     <div class="f-row col ei"><span>分類 <small class="muted" id="cat-guess"></small></span><input type="hidden" name="category"><div id="cat-box"></div></div>
     <div class="add-row hide" id="newcat"><input id="newcat-name" placeholder="新分類的名稱，例如：淘寶"><button type="button" class="primary" id="newcat-ok">加入</button></div>
     <div class="f-row ei"><span>公私</span><div class="seg-pick">${[['公', '公帳（工作）'], ['私', '私帳（自己）']].map(([v, t]) => `<label class="sp sp-biz"><input type="radio" name="biz" value="${v}" ${(tx0?.biz || '私') === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>

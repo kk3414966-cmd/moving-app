@@ -324,10 +324,10 @@ function settingsView() {
   <details class="set-grp"><summary><b>📒 記帳與客人</b><small>分類、客源、工作代號</small></summary>
   <section><h4>分類與關鍵字</h4><p class="muted">設定每個分類算公帳還是私帳（一鍵把以前的全部改過來），以及打字時用哪些字自動分類。目前 ${cats.length} 個分類。</p>
     <button class="primary" data-act="cat-editor">編輯分類</button></section>
-  <section><h4>客源項目</h4><p class="muted">客人怎麼找到你。可以新增（例：整理師配合）、刪除（例：回頭客）、直接改名。改名會連以前的行程一起改。</p>
-    <div id="lead-box"></div></section>
-  <section><h4>代號對照表</h4><p class="muted">一行一個：數字=意思（0 固定代表 3.5 噸車）</p>
-    <textarea id="code-text" rows="10">${esc(Object.entries(code).map(([k, v]) => `${k}=${v}`).join('\n'))}</textarea><button data-act="save-code">儲存</button></section>
+  <details class="set-sub"><summary><h4>客源項目</h4></summary><p class="muted">客人怎麼找到你。可以新增（例：整理師配合）、刪除（例：回頭客）、直接改名。改名會連以前的行程一起改。</p>
+    <div id="lead-box"></div></details>
+  <details class="set-sub"><summary><h4>代號對照表</h4></summary><p class="muted">一行一個：數字=意思（0 固定代表 3.5 噸車）</p>
+    <textarea id="code-text" rows="10">${esc(Object.entries(code).map(([k, v]) => `${k}=${v}`).join('\n'))}</textarea><button data-act="save-code">儲存</button></details>
   </details>
   <details class="set-grp"><summary><b>📅 行事曆</b><small>時間顯示、標籤顏色</small></summary>
   <section><h4>時間顯示</h4><p class="muted">行事曆的時間要用 24 小時制（15:30）還是 12 小時制（下午 3:30）。</p>
@@ -358,10 +358,12 @@ function settingsView() {
     <div class="row"><button class="primary" data-act="gmail">讀取 Gmail 信用卡帳單（最近 40 天）</button>
       <button data-act="gmail-reset">清除後全部重新抓（最近 90 天）</button>
       <button data-act="gmail-history">抓以前的帳單（90 天以前，全部）</button></div>
+    <details class="set-sub"><summary>進階</summary>
     <p class="muted">信用卡電子帳單 PDF 的密碼（多半是身分證字號），只存在你自己的資料裡：</p>
     ${ACTIVE_BANKS.map(b => `<label>${b}<input type="password" data-pw="${b}" value="${esc(st.pdfPasswords?.[b] || '')}" autocomplete="off"></label>`).join('')}
     <label>寄件者 Email（選填，讓搜尋更準）${accs.filter(a => a.kind === '信用卡' && ACTIVE_BANKS.includes(a.name)).map(a => `<input data-sender="${a.id}" placeholder="${a.name} 的寄件者，例如 service@xxx.com.tw" value="${esc(a.sender || '')}">`).join('')}</label>
     <button data-act="save-gmail">儲存密碼與寄件者</button>
+    </details>
   </section>
   </details>
   <details class="set-grp"><summary><b>👤 帳號</b><small>登入狀態、登出</small></summary>
