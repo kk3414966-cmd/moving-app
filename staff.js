@@ -258,7 +258,16 @@ export function crewHtml(e) {
   </div>`;
 }
 const hmLocal = iso => { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return String(iso).slice(11, 16); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const isoOn = (date, hm) => hm ? new Date(`${date}T${hm}:00`).toISOString() : '';
+// 只接受 24 小時制，例如 09:10、17:00、910、1700。不出現上午／下午。
+export function normHm(s) {
+  const t = String(s || '').trim().replace(/[^\d:]/g, '');
+  const m = t.match(/^(\d{1,2}):(\d{2})$/) || t.match(/^(\d{1,2})(\d{2})$/);
+  if (!m) return '';
+  const h = +m[1], min = +m[2];
+  if (h > 23 || min > 59) return '';
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+const isoOn = (date, hm) => { const t = normHm(hm); return t ? new Date(`${date}T${t}:00`).toISOString() : ''; };
 function newPayFields(e, list, on) {
   const amt0 = e.done && +e.amount ? +e.amount : '';
   const out = e.outCity != null ? !!e.outCity : +e.km > 0;
@@ -275,8 +284,8 @@ function newPayFields(e, list, on) {
     ${list.map(st => { const c = on.get(st.id) || crewEntry(st), a = ackOf(st, e.id); const cin = c.clockIn || a.start || '', cout = c.clockOut || a.end || '';
       return `<div class="pay-person ${on.has(st.id) ? '' : 'hide'}" data-s-row-of="${st.id}">
         <b>${esc(st.name)}</b>
-        <div class="pc-row"><span>抵達</span><input type="time" data-s-in="${st.id}" value="${hmLocal(cin)}"></div>
-        <div class="pc-row"><span>完成</span><input type="time" data-s-out="${st.id}" value="${hmLocal(cout)}"></div>
+        <div class="pc-row"><span>抵達</span><input type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="09:10" data-s-in="${st.id}" value="${hmLocal(cin)}"></div>
+        <div class="pc-row"><span>完成</span><input type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="17:00" data-s-out="${st.id}" value="${hmLocal(cout)}"></div>
         <div class="pc-row"><span>時數</span><input type="number" min="0" step="0.5" data-s-hours="${st.id}" value="${c.hoursSet ? esc(c.hours) : ''}" placeholder="${hoursOf(e, c) || '0'}"></div>
         <div class="pc-row"><span>時薪</span><input type="number" min="0" data-s-wage="${st.id}" value="${esc(c.wage ?? st.wage ?? '')}"></div>
         <div class="pc-row"><span>抽成 %</span><input type="number" min="0" max="100" data-s-pct="${st.id}" value="${esc(c.pct ?? staffPct(st))}"></div>
@@ -535,7 +544,7 @@ function payrollCards(month, y, m) {
       ${c.jobs.map(j => `<button type="button" class="pay-job" data-s-job="${j.eid}">${md(j.date)}　合計 ${money(j.slip.total)}</button>`).join('')}
     </section>`).join('') || '<p class="muted">這個月還沒有算出來的薪水。</p>'}
     <button type="button" class="primary wide" data-s-post>記入帳本</button>
-    <button type="button" class="wide" data-s-xls>📥 匯出 Excel</button>`;
+    <button type="button" class="wide" data-s-xls>📥 匯出表格</button>`;
 }
 async function postPayroll(mode) {
   const month = payMonth;
@@ -783,6 +792,13 @@ document.addEventListener('click', async ev => {
 });
 // 派工區：數字一改、勾選一變就重算薪水
 document.addEventListener('input', ev => { const box = ev.target.closest('.crew[data-s-eid]'); if (box) calcBox(box); });
+document.addEventListener('blur', ev => {
+  const el = ev.target.closest?.('[data-s-in],[data-s-out]');
+  if (!el) return;
+  const t = normHm(el.value);
+  if (el.value.trim() && !t) { el.value = ''; return; }
+  if (t) el.value = t;
+}, true);
 // 員工名單：直接改名字、身份、等級、時薪
 document.addEventListener('change', async ev => {
   const row = ev.target.closest('[data-s-row]'); if (!row || !ev.target.dataset.f) return;
