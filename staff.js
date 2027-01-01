@@ -640,52 +640,90 @@ async function confirmCash(sid, eid) {
 
 // ================= 員工頁（下面導覽列「員工」）=================
 // 行事曆不放派工資訊；派工、助手回覆、薪水都在這一頁
-let jobsFilter = 'todo';
-const JF = [['todo', '還沒派好'], ['all', '接下來全部'], ['done', '這個月做完的']];
+let listDay = '';
+let listWeek = '';
 const wd = d => { const x = new Date(d + 'T00:00:00'); return `${x.getMonth() + 1}/${x.getDate()}（${WEEK[x.getDay()]}）`; };
 const routeOf = e => [e.from, e.to && e.to !== e.from ? e.to : ''].filter(Boolean).join(' → ') || evName(e);
-// 這趟還要處理的：還沒派人、還缺人手、派了員工但他還沒看
-const needsWork = e => unassigned(e) || missing(e) > 0 || staffList().some(st => (e.crew || []).some(c => c.sid === st.id) && !ackOf(st, e.id).got);
-// 一趟工作現在走到哪：每個人打卡最快的那一步
-const STEP_TXT = [['end', '已完成'], ['start', '已抵達'], ['depart', '已出發'], ['got', '已收到']];
-function statusOf(e) {
-  if (e.done) return e.payWay === 'unpaid' ? ['還沒收錢', 'warn'] : ['完成', 'ok'];
+const peopleOf = e => [...(e.crew || []).map(c => staffById(c.sid)).filter(Boolean)];
+const mondayOf = d => addDays(d, -((new Date(d + 'T00:00:00').getDay() + 6) % 7));
+const timeOf = e => {
+  if (e.allDay || !e.time) return '全天';
+  const [h, m] = String(e.time).split(':');
+  return `${String(+h || 0).padStart(2, '0')}:${String(m || '00').padStart(2, '0')}`;
+};
+const truckOf = e => e.truck ? `${e.truck} 噸` : '';
+const amtOf = e => e.done && +e.amount ? money(e.amount) : (+e.quote ? money(e.quote) : '');
+const needsPeople = e => !e.done && (unassigned(e) || missing(e) > 0);
+const jobsOn = d => db.all('events').filter(e => e.type === 'job' && e.date === d).sort((a, b) => (a.time || '').localeCompare(b.time || '') || String(a.id).localeCompare(String(b.id)));
+function dayWord(date, t) {
+  if (date === t) return '今天';
+  if (date === addDays(t, 1)) return '明天';
+  if (date === addDays(t, -1)) return '昨天';
+  return wd(date);
+}
+function chipOf(e) {
+  if (e.done) return e.payWay === 'unpaid' ? ['還沒收錢', 'warn'] : ['已完成', 'ok'];
   if (unassigned(e)) return ['還沒派人', 'warn'];
-  if (missing(e) > 0) return [`缺 ${missing(e)} 人`, 'warn'];
+  if (missing(e) > 0) return ['需要人手', 'warn'];
   const people = peopleOf(e);
-  for (const [k, t] of STEP_TXT) if (people.some(st => ackOf(st, e.id)[k])) return [t, k === 'got' ? '' : 'ok'];
+  if (people.length && people.every(st => ackOf(st, e.id).end)) return ['已完成', 'ok'];
+  if (people.some(st => ackOf(st, e.id).start)) return ['已抵達', 'ok'];
+  if (people.some(st => ackOf(st, e.id).depart)) return ['已出發', ''];
+  if (people.some(st => ackOf(st, e.id).got)) return ['已收到', ''];
   return ['', ''];
 }
-const peopleOf = e => [...(e.crew || []).map(c => staffById(c.sid)).filter(Boolean)];
-// 清單的一行：時間 地點　狀態 ／ 誰去（還沒派人：我去、找人）
-function jobRow(e, showDate) {
-  const [st, cls] = statusOf(e), who = peopleOf(e).map(s => s.name).join('、');
-  return `<div class="jr" data-s-job="${e.id}">
-    <div class="jr-top"><b>${showDate ? wd(e.date) + ' ' : ''}${e.allDay || !e.time ? '' : e.time + ' '}${esc(routeOf(e))}</b><span class="jr-st ${cls}">${st}</span></div>
-    ${unassigned(e) ? `<div class="jr-act"><button type="button" class="sm" data-s-edit="crew" data-eid="${e.id}">派人</button></div>`
-      : `<div class="jr-who">${esc(who)}${e.done ? `<span>${money(e.amount)}</span>` : ''}</div>`}</div>`;
+function shiftWeek(n) {
+  const t = today();
+  const base = listWeek || mondayOf(listDay || t);
+  const dow = ((new Date((listDay || t) + 'T00:00:00').getDay() + 6) % 7);
+  listWeek = addDays(base, 7 * n);
+  listDay = addDays(listWeek, dow);
+}
+function goToday() { const t = today(); listWeek = mondayOf(t); listDay = t; }
+function jobCard(e) {
+  const [chip, cls] = chipOf(e), amt = amtOf(e);
+  const who = peopleOf(e).map(s => s.name).join('、');
+  const tone = e.done ? 'done' : needsPeople(e) ? 'need' : (chip === '已抵達' ? 'go' : '');
+  return `<article class="jw-card ${tone}" data-s-job="${e.id}">
+    <div class="jw-top"><b>${esc(timeOf(e))}</b>${chip ? `<span class="jw-chip ${cls}">${esc(chip)}</span>` : ''}${amt ? `<span class="jw-amt">${amt}</span>` : ''}</div>
+    <h3>${esc(e.client || '未填客人')}</h3>
+    <p class="jw-route">${esc(routeOf(e))}${truckOf(e) ? `<span>${esc(truckOf(e))}</span>` : ''}</p>
+    <p class="jw-who">${who ? esc(who) : '<b class="jw-none">尚未派人</b>'}</p>
+    ${unassigned(e) ? `<button type="button" class="jw-assign" data-s-edit="crew" data-eid="${e.id}">派人</button>` : ''}
+  </article>`;
 }
 export function staffView() {
-  const t = today(), tm = addDays(t, 1), mon = ym(t);
-  const jobs = db.all('events').filter(e => e.type === 'job');
-  const byTime = (a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''));
-  const group = (title, list, showDate) => list.length ? `<p class="jr-h">${title}</p>${list.map(e => jobRow(e, showDate)).join('')}` : '';
-  let body;
-  if (jobsFilter === 'done') {
-    const list = jobs.filter(e => ym(e.date) === mon && (e.done || e.date < t)).sort((a, b) => b.date.localeCompare(a.date) || byTime(b, a));
-    body = group(`${+mon.slice(5)} 月做完的`, list, true) || '<p class="muted center">這個月還沒有做完的工作</p>';
-  } else {
-    const todayL = jobs.filter(e => e.date === t || (e.date < t && e.date >= addDays(t, -3) && !e.done)).sort(byTime);
-    const tmL = jobs.filter(e => e.date === tm).sort(byTime);
-    const later = jobs.filter(e => e.date > tm && !e.done).sort(byTime).slice(0, 40);
-    body = group(`今天 ${wd(t)}`, todayL, false) + group(`明天 ${wd(tm)}`, tmL, false) + group('之後', later, true)
-      || '<p class="muted center">接下來沒有工作</p>';
-  }
+  const t = today();
+  if (!listDay) listDay = t;
+  if (!listWeek) listWeek = mondayOf(listDay);
+  const days = [...Array(7)].map((_, i) => addDays(listWeek, i));
+  if (!days.includes(listDay)) listDay = days.includes(t) ? t : days[0];
+  const sun = days[6];
+  const a = new Date(listWeek + 'T00:00:00'), b = new Date(sun + 'T00:00:00');
+  const range = `${a.getMonth() + 1}月${a.getDate()}日 – ${b.getMonth() + 1}月${b.getDate()}日`;
+  const strip = days.map(d => {
+    const x = new Date(d + 'T00:00:00'), list = jobsOn(d), n = list.length, dow = x.getDay();
+    const lab = d === t ? '今天' : d === addDays(t, 1) ? '明天' : WEEK[dow];
+    const need = list.some(needsPeople);
+    return `<button type="button" class="jw-day ${d === listDay ? 'on' : ''} ${d === t ? 'today' : ''} d${dow}" data-jl-day="${d}" aria-label="${esc(dayWord(d, t))} ${n} 筆${need ? ' 需要人手' : ''}">
+      <small>${lab}</small><b>${x.getDate()}</b>
+      <span class="jw-mark">${n ? `<i class="cnt">${n}</i>` : '<i class="cnt z"></i>'}${need ? '<i class="need" aria-hidden="true"></i>' : ''}</span>
+    </button>`;
+  }).join('');
+  const list = jobsOn(listDay);
   setTimeout(checkGeo, 0);
-  return `<div class="sv">
-  <div class="sv-head"><h2>工作</h2><span class="sv-tools"><button type="button" class="sm" data-s-payroll>💰 薪資</button><button type="button" class="sm" data-s-editor aria-label="管理員工">⚙</button></span></div>
-  <div class="jr-list">${body}</div>
-  <p class="center"><button type="button" class="link" data-s-jobs="${jobsFilter === 'done' ? 'todo' : 'done'}">${jobsFilter === 'done' ? '‹ 回接下來的工作' : '看這個月做完的 ›'}</button></p>
+  return `<div class="sv jw">
+    <div class="sv-head"><h2>工作</h2><span class="sv-tools"><button type="button" class="sm" data-s-payroll>💰 薪資</button><button type="button" class="sm" data-s-editor aria-label="管理員工">⚙</button></span></div>
+    <div class="jw-week">
+      <div class="jw-nav">
+        <button type="button" class="jw-arrow" data-jl-week="-1" aria-label="上一週">‹</button>
+        <div class="jw-range"><b>${range}</b>${listDay !== t || listWeek !== mondayOf(t) ? '<button type="button" class="jw-today" data-jl-today>回今天</button>' : ''}</div>
+        <button type="button" class="jw-arrow" data-jl-week="1" aria-label="下一週">›</button>
+      </div>
+      <div class="jw-strip">${strip}</div>
+    </div>
+    <p class="jw-h">${listDay === t || listDay === addDays(t, 1) || listDay === addDays(t, -1) ? `${esc(dayWord(listDay, t))}　` : ''}${esc(wd(listDay))}　${list.length} 筆</p>
+    <div class="jw-list">${list.map(jobCard).join('') || '<p class="muted center">這天沒有工作</p>'}</div>
   </div>`;
 }
 // 點一趟工作：先看乾淨的工作單；修改、換人、薪水收在下面
@@ -746,10 +784,13 @@ function exportPayroll() {
 
 // ================= 按鈕 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-edit],[data-s-autonote],[data-s-job],[data-s-jobs],[data-s-xls],[data-s-photos],[data-s-cashok],[data-s-as],[data-s-confirm],[data-s-post],[data-s-postmode]');
+  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-edit],[data-s-autonote],[data-s-job],[data-s-xls],[data-s-photos],[data-s-cashok],[data-s-as],[data-s-confirm],[data-s-post],[data-s-postmode],[data-jl-day],[data-jl-week],[data-jl-today]');
   if (!t || !C) return;
   const d = t.dataset, box = t.closest('.crew'), e = box ? db.get('events', box.dataset.sEid) : null;
-  if (d.sEditor !== undefined) openStaffEditor();
+  if (d.jlDay) { listDay = d.jlDay; listWeek = mondayOf(listDay); C.render(); }
+  else if (d.jlWeek) { shiftWeek(+d.jlWeek); C.render(); }
+  else if (d.jlToday !== undefined) { goToday(); C.render(); }
+  else if (d.sEditor !== undefined) openStaffEditor();
   else if (d.sEdit) openEdit(d.eid, d.sEdit);
   else if (d.sAutonote !== undefined) { const ta = box.querySelector('[data-s-note]'), auto = autoNote(e); if (!auto) return C.toast('沒有可以自動整理的內容'); ta.value = ta.value.trim() && !ta.value.includes(auto) ? ta.value.trim() + '\n' + auto : auto; C.toast('已整理，看一下再按儲存'); }
   else if (d.sTake) { box.querySelector(`[data-s-pick="${d.sTake}"]`).checked = true; await saveCrew(box, true); C.toast(`已派 ${staffById(d.sTake)?.name} 去`); refreshBox(box.dataset.sEid); }
@@ -759,7 +800,6 @@ document.addEventListener('click', async ev => {
   else if (d.sPhotos) openPhotos(d.sPhotos, d.eid);
   else if (d.sCashok) confirmCash(d.sCashok, d.eid);
   else if (d.sJob) openCrew(d.sJob);
-  else if (d.sJobs) { jobsFilter = d.sJobs; C.render(); }
   else if (d.sXls !== undefined) exportPayroll();
   else if (d.sAs) { const box2 = t.closest('.crew'); box2.querySelectorAll(`[data-s-as][data-sid="${d.sid}"]`).forEach(b => b.classList.toggle('on', b === t)); calcBox(box2); }
   else if (d.sConfirm) { const box2 = t.closest('.crew'); const hours = box2.querySelector(`[data-s-hours="${d.sConfirm}"]`); if (hours && hours.value === '') hours.value = hours.placeholder || '0'; await saveCrew(box2, true); C.toast('已把時間和時數寫進這趟工作'); openEdit(box2.dataset.sEid, 'pay'); }
@@ -790,6 +830,18 @@ document.addEventListener('click', async ev => {
     C.toast('已儲存'); publishSoon(500); openStaffEditor();
   }
 });
+let weekSwipe = null;
+document.addEventListener('touchstart', ev => {
+  const strip = ev.target.closest('.jw-week');
+  weekSwipe = strip && ev.touches.length === 1 ? { x: ev.touches[0].clientX, y: ev.touches[0].clientY } : null;
+}, { passive: true });
+document.addEventListener('touchend', ev => {
+  const s = weekSwipe; weekSwipe = null;
+  if (!s || !C) return;
+  const dx = ev.changedTouches[0].clientX - s.x, dy = ev.changedTouches[0].clientY - s.y;
+  if (Math.abs(dx) < 40 || Math.abs(dy) > Math.abs(dx) * 0.7) return;
+  shiftWeek(dx < 0 ? 1 : -1); C.render();
+}, { passive: true });
 // 派工區：數字一改、勾選一變就重算薪水
 document.addEventListener('input', ev => { const box = ev.target.closest('.crew[data-s-eid]'); if (box) calcBox(box); });
 document.addEventListener('blur', ev => {
