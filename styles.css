@@ -116,7 +116,15 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; }
 .item .top { display: flex; justify-content: space-between; cursor: pointer; }
 .item.tx.expense { border-left: 4px solid var(--red); } .item.tx.income { border-left: 4px solid var(--green); }
 .item.dup { opacity: .6; }
-.imp .item { display: grid; grid-template-columns: 1fr 110px 64px; gap: 6px; align-items: center; }
+.imp .item { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.imp-head { position: sticky; top: -12px; z-index: 4; background: var(--bg); margin: -12px -16px 8px; padding: 10px 16px 8px; border-bottom: 1px solid var(--line); }
+.imp-head h3 { margin: 0 0 8px !important; }
+.imp-head .row { margin-top: 0; }
+.imp-head button { min-height: 44px; }
+.imp-cat { min-height: 44px; width: 100%; text-align: left; font-size: 16px; }
+.imp-cats { display: flex; flex-wrap: wrap; gap: 6px; }
+.imp .seg-pick { display: flex; gap: 8px; }
+.imp .sp-btn { min-height: 44px; }
 .imp .item label { margin: 0; }
 .warn { color: var(--red); }
 .login { text-align: center; padding: 60px 20px; }

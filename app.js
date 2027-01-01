@@ -541,16 +541,39 @@ function reviewImport(items, title, extra = {}) {
     x.dup = L.findDuplicate(x, skip); x.category = r?.category || x.category; x.biz = r?.biz || x.biz || L.bizFor(x, x.date) || '私';
   });
   const cats = L.categories().map(c => c.name);
-  openModal(`<h3>${esc(title)}</h3>
+  openModal(`<div class="imp-head"><h3>${esc(title)}</h3>
+      <div class="row"><button class="primary" data-act="imp-ok">確認匯入</button><button data-close>取消</button></div></div>
     ${errors.map(e => `<p class="warn">${esc(e.error)}</p>`).join('')}
     ${bills.length ? `<div class="item"><b>帳單應繳金額</b>${bills.map(b => `<div>${esc(b.bank)}：${money(b.amount)}${b.dueDate ? `（${md(b.dueDate)} 前繳）` : ''}</div>`).join('')}</div>` : ''}
     ${replaceIds.length ? `<p class="muted">有 ${replaceIds.length} 筆舊的刷卡通知、手動或雲端發票紀錄會換成這次的卡片明細，不會重複算。</p>` : ''}
     <p class="muted">共 ${list.length} 筆，${list.filter(x => x.dup).length} 筆疑似重複（已取消勾選）。看過、改好分類後按確認。</p>
     <div class="imp">${list.map((x, i) => `<div class="item ${x.dup ? 'dup' : ''}"><label class="check"><input type="checkbox" data-pick="${i}" ${x.dup ? '' : 'checked'}>
       ${md(x.date)} ${x.type === 'income' ? '退款 ' : ''}${money(x.amount)}｜${esc(x.account)}｜${esc(x.note)}</label>
-      <select data-cat="${i}">${cats.map(c => `<option ${c === x.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <select data-biz="${i}"><option ${x.biz === '私' ? 'selected' : ''}>私</option><option ${x.biz === '公' ? 'selected' : ''}>公</option></select></div>`).join('')}</div>
-    <div class="row"><button class="primary" data-act="imp-ok">確認匯入</button><button data-close>取消</button></div>`);
+      <input type="hidden" data-cat="${i}" value="${esc(x.category)}"><input type="hidden" data-biz="${i}" value="${esc(x.biz)}">
+      <button type="button" class="imp-cat" data-imp-pick="${i}">${esc(x.category)} ▾</button>
+      <div class="imp-cats hide" data-imp-cats="${i}">${cats.map(c => `<button type="button" class="cc ${c === x.category ? 'on' : ''}" data-imp-cat="${i}|${esc(c)}">${esc(c)}</button>`).join('')}</div>
+      <div class="seg-pick"><button type="button" class="sp-btn ${x.biz === '公' ? 'on' : ''}" data-imp-biz="${i}|公">公帳</button>
+        <button type="button" class="sp-btn ${x.biz !== '公' ? 'on' : ''}" data-imp-biz="${i}|私">私帳</button></div></div>`).join('')}</div>`);
+  const body = $('#modal-body');
+  body.onclick = e => {
+    const pick = e.target.closest('[data-imp-pick]');
+    if (pick) { body.querySelector(`[data-imp-cats="${pick.dataset.impPick}"]`)?.classList.toggle('hide'); return; }
+    const cat = e.target.closest('[data-imp-cat]');
+    if (cat) {
+      const [i, name] = cat.dataset.impCat.split('|');
+      body.querySelector(`[data-cat="${i}"]`).value = name;
+      body.querySelector(`[data-imp-pick="${i}"]`).textContent = name + ' ▾';
+      body.querySelectorAll(`[data-imp-cats="${i}"] .cc`).forEach(b => b.classList.toggle('on', b === cat));
+      body.querySelector(`[data-imp-cats="${i}"]`).classList.add('hide');
+      return;
+    }
+    const biz = e.target.closest('[data-imp-biz]');
+    if (biz) {
+      const [i, v] = biz.dataset.impBiz.split('|');
+      body.querySelector(`[data-biz="${i}"]`).value = v;
+      biz.parentElement.querySelectorAll('.sp-btn').forEach(b => b.classList.toggle('on', b === biz));
+    }
+  };
   $('#modal-body').querySelector('[data-act="imp-ok"]').onclick = async () => {
     const picked = list.filter((x, i) => document.querySelector(`[data-pick="${i}"]`).checked).map(x => {
       const i = list.indexOf(x);
