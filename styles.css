@@ -253,9 +253,29 @@ main:has(.tmonth) .cal-head, main:has(.tweekview) .cal-head { padding: 0 8px; }
 .seg.txt { font-weight: 600; }
 .tc .dn { line-height: 16px; }
 /* 統計 */
-.stab { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 6px 0; position: sticky; top: 50px; z-index: 4; }
-.stab button { flex: 1; border: none; border-radius: 0; padding: 10px 0; font-size: 16px; }
-.stab button.on { background: var(--navy); color: #fff; font-weight: 700; }
+.sfilters { margin: 8px 0 4px; position: sticky; top: 50px; z-index: 4; background: var(--bg); padding: 4px 0; }
+.sfilters .chips { margin-bottom: 6px; }
+.sfilters .chips button { min-height: 36px; padding: 6px 12px; }
+.st-block { border-bottom: 1px solid var(--line); }
+.st-block:last-child { border-bottom: none; }
+.st-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 2px; border: none; border-radius: 0; background: none; text-align: left; }
+.st-row:active, .st-block.open > .st-row { background: #f2f6ff; }
+.st-name { flex: 1; min-width: 0; font-weight: 600; }
+.st-n { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.st-row b { min-width: 72px; text-align: right; }
+.st-recs { padding: 0 0 8px 4px; }
+.st-rec { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 4px; border: none; border-radius: 8px; background: none; text-align: left; }
+.st-rec:active { background: #eef4ff; }
+.st-rec .d { width: 40px; flex: none; color: var(--muted); font-size: 13px; }
+.st-rec .w { flex: 1; min-width: 0; font-weight: 400; }
+.st-rec .w small { display: block; color: var(--muted); font-size: 12px; }
+.st-rec b { white-space: nowrap; }
+.stat-fold { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin: 12px 0; padding: 0 14px 4px; }
+.stat-fold > summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--navy); font-weight: 700; padding: 8px 0; }
+.stat-fold > summary::-webkit-details-marker { display: none; }
+.stat-fold > summary::after { content: '›'; margin-left: auto; color: var(--muted); font-weight: 400; font-size: 22px; }
+.stat-fold[open] > summary::after { transform: rotate(90deg); }
+.stat-fold[open] { padding-bottom: 12px; }
 .formula td { padding: 8px 4px; font-size: 16px; }
 .formula tr.total td { font-size: 19px; border-top: 2px solid var(--ink); border-bottom: none; }
 .link-row { cursor: pointer; } .link-row:active, .link-row:hover { background: #f2f6ff; }
@@ -264,7 +284,7 @@ td.ttl { text-align: left !important; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .chips button { font-size: 13px; padding: 4px 10px; border-radius: 14px; }
 .chips button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
-@media (min-width: 900px) { main:has(.stab) { max-width: 1000px; } }
+@media (min-width: 900px) { main:has(.sfilters) { max-width: 1000px; } }
 /* 電腦版：行事曆滿版、格子和字都放大 */
 @media (min-width: 900px) {
   main:has(.tmonth), main:has(.tweekview) { max-width: none; padding: 8px 20px 80px; }
