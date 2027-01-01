@@ -364,7 +364,7 @@ export function openForm(id, date, copyFrom, txId) {
     f.querySelectorAll('.ev').forEach(x => x.classList.toggle('hide', !isEv));
     f.querySelectorAll('.mo').forEach(x => x.classList.toggle('hide', isEv));
     f.querySelectorAll('.ei').forEach(x => x.classList.toggle('hide', isEv || k === 'transfer'));
-    f.querySelectorAll('.tm').forEach(t => t.classList.toggle('hide', isEv && f.allDay.checked));
+    f.querySelectorAll('.tm').forEach(t => t.classList.toggle('hide', (!isEv && t.classList.contains('ev')) || (isEv && f.allDay.checked)));
     if (isEv || k === 'transfer') f.querySelector('#newcat').classList.add('hide');
     f.querySelector('#start-l').textContent = isEv ? '開始' : '日期';
     f.querySelector('#acc-l').textContent = k === 'transfer' ? '繳哪張卡' : '付款';
