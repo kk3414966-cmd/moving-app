@@ -124,7 +124,7 @@ export function calView() {
     const segHtml = bars.map(sg => {
       const r = sg.it.rec, left = `calc(${sg.s} * 100% / 7 + 1px)`, width = `calc(${sg.e - sg.s + 1} * 100% / 7 - 2px)`, top = TOP + sg.lane * STEP;
       // 全天：整條色塊；有時間：用標籤顏色的文字（跟 TimeTree 一樣）
-      if (sg.it.kind === 'tx') return `<div class="seg txt" style="left:${left};width:${width};top:${top}px;color:${txColor(r)}">${esc(txLabel(r))}</div>`;
+      if (sg.it.kind === 'tx') return `<div class="seg txt" style="left:${left};width:${width};top:${top}px;color:${txColor(r)}">${r.type === 'income' ? '+' : r.type === 'expense' ? '−' : '⇄'}${Math.round(r.amount).toLocaleString('zh-TW')}</div>`;
       const c = colorOf(r), late = isLate(r) ? 'late' : '';
       return sg.it.bar
         ? `<div class="seg bar ${late}" data-evid="${r.id}" style="left:${left};width:${width};top:${top}px;background:${c}">${esc(evTitle(r))}</div>`
