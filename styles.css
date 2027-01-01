@@ -653,17 +653,48 @@ button.sm { padding: 5px 10px; font-size: 14px; }
 .who.me { background: #fff4e0; }
 .sj-pay small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
 .sj-who .sm { padding: 2px 10px; font-size: 13px; }
-/* ===== 工作（簡化版）===== */
+/* ===== 工作（週曆選日）===== */
 .sv-tools { display: flex; gap: 6px; }
-.jr-h { margin: 16px 0 6px; font-size: 14px; color: var(--muted); }
-.jr { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; }
-.jr-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.jr-top b { font-weight: 600; }
-.jr-st { font-size: 14px; color: var(--muted); white-space: nowrap; }
-.jr-st.ok { color: var(--green); } .jr-st.warn { color: var(--orange); font-weight: 600; }
-.jr-who { display: flex; justify-content: space-between; font-size: 14px; color: var(--muted); margin-top: 2px; }
-.jr-act { display: flex; gap: 6px; margin-top: 6px; } .jr-act .sm { padding: 3px 14px; font-size: 14px; }
+.sv-tools .sm { min-height: 44px; min-width: 44px; padding: 8px 12px; }
 button.link { border: none; background: none; color: var(--navy); font-size: 14px; }
+.jw-week { margin: 4px 0 8px; touch-action: pan-y; }
+.jw-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.jw-arrow { width: 44px; height: 44px; padding: 0; font-size: 26px; line-height: 1; color: var(--navy); flex: none; }
+.jw-range { flex: 1; text-align: center; }
+.jw-range b { display: block; color: var(--navy); font-size: 16px; }
+.jw-today { margin-top: 4px; min-height: 44px; padding: 8px 14px; }
+.jw-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.jw-day { min-height: 68px; padding: 6px 0 4px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+.jw-day small { font-size: 12px; color: var(--muted); }
+.jw-day b { font-size: 18px; line-height: 1.1; }
+.jw-mark { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 14px; }
+.jw-mark .cnt { font-style: normal; font-size: 11px; color: var(--green); font-weight: 700; }
+.jw-mark .cnt.z { visibility: hidden; }
+.jw-mark .need { width: 7px; height: 7px; border-radius: 50%; background: var(--orange); display: inline-block; }
+.jw-day.d0 b, .jw-day.d0 small { color: var(--red); }
+.jw-day.d6 b, .jw-day.d6 small { color: var(--blue); }
+.jw-day.today { box-shadow: inset 0 0 0 2px var(--navy); }
+.jw-day.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.jw-day.on small, .jw-day.on b, .jw-day.on .cnt { color: #fff; }
+.jw-day.on .need { background: #ffd27a; }
+.jw-h { margin: 8px 0; color: var(--navy); font-weight: 700; }
+.jw-list { display: flex; flex-direction: column; gap: 10px; }
+.jw-card { background: #fff; border: 1px solid var(--line); border-left: 5px solid var(--navy); border-radius: 14px; padding: 12px 14px 12px 12px; cursor: pointer; }
+.jw-card.need { border-left-color: var(--orange); background: #fffdf8; }
+.jw-card.go { border-left-color: var(--green); }
+.jw-card.done { border-left-color: #8a93a6; }
+.jw-top { display: flex; align-items: center; gap: 8px; }
+.jw-top b { font-size: 20px; color: var(--navy); margin-right: auto; }
+.jw-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; background: #eef1f7; color: var(--navy); white-space: nowrap; }
+.jw-chip.ok { background: #e3f5ea; color: var(--green); }
+.jw-chip.warn { background: #fff1e0; color: #b86a00; }
+.jw-amt { color: var(--green); font-weight: 700; }
+.jw-card h3 { margin: 6px 0 2px; font-size: 20px; }
+.jw-route { margin: 0 0 4px; color: var(--muted); font-size: 15px; }
+.jw-route span { margin-left: 8px; color: var(--navy); font-weight: 600; }
+.jw-who { margin: 0; font-size: 15px; }
+.jw-none { color: var(--orange); }
+.jw-assign { display: block; width: 100%; min-height: 44px; margin-top: 10px; border: 0; border-radius: 10px; background: var(--navy); color: #fff; font-weight: 700; }
 .wv-route { font-size: 21px; margin: 0 0 10px; }
 .wv-l { display: flex; gap: 8px; padding: 4px 0; line-height: 1.6; } .wv-l > span { flex: none; }
 .wv-l a { white-space: nowrap; margin-left: 4px; }

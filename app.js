@@ -745,7 +745,7 @@ let swipe0 = null;
 document.addEventListener('touchstart', e => {
   const el = e.target;
   const skip = e.touches.length !== 1 || $('#modal').classList.contains('open') ||
-    el.closest('#calgrid, textarea, input, select, canvas, #qroot, #shortcuts, .tip, .bars');
+    el.closest('#calgrid, textarea, input, select, canvas, #qroot, #shortcuts, .tip, .bars, .jw-week');
   swipe0 = skip ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
 }, { passive: true });
 document.addEventListener('touchend', e => {
