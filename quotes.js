@@ -390,7 +390,7 @@ function copyOut(q,mode,ready){
   else if(navigator.clipboard) plain(); else manual();
  }catch(e){ plain(); }
 }
-var openSet={}, showPay=false, showVoid=false;
+var openSet={}, moreSet={}, showPay=false, showVoid=false;
 function qCard(q){
  var pc=isExpired(q)?'p2':(q.status==='未確認'?'p0':'p1');
  var st=q.status==='已確認'&&q.sig?'已確認・已簽名':(isExpired(q)?'已過期':q.status);
@@ -401,9 +401,9 @@ function qCard(q){
   +(q.calTitle!==undefined?'<div class="box"><label>行事曆標題（客人確認後照這個加進行事曆，可以直接改）</label><input data-ct="'+q.id+'" value="'+esc(q.calTitle)+'" style="margin-top:6px"></div>':'')
   +(q.custNote?'<div class="box">客人備註：'+esc(q.custNote)+'</div>':'')
   +(q.calTitle!==undefined?'<div class="row" style="flex-wrap:wrap"><span class="muted">聯絡</span>'+ctcList().map(function(c){return '<button type="button" class="chip'+(q.ctc===c.k?' on':'')+'" data-qctc="'+q.id+'|'+esc(c.k)+'">'+esc(c.k)+'</button>'}).join('')+'<button type="button" class="chip" data-qctcadd="'+q.id+'">＋ 新增</button></div><div class="row" style="flex-wrap:wrap"><span class="muted">來源</span>'+srcList().map(function(k){return '<button type="button" class="chip'+(q.src===k?' on':'')+'" data-qsrc="'+q.id+'|'+esc(k)+'">'+esc(nameOfTok(k))+'</button>'}).join('')+'</div>':'')
-  +'<div class="box" style="background:#EFF6FF;word-break:break-all"><span id="lk_'+q.id+'">'+(q.short||(BASE+q.token))+'</span></div>'
-  +'<div class="row" style="flex-wrap:wrap"><button class="btn sm" data-copy="'+q.id+'">複製給客人的文案</button><button class="btn sm sec" data-copyl="'+q.id+'">只複製連結</button><button class="btn sm sec" data-open="'+q.id+'">看客人頁</button>'
-  +(q.status==='未確認'&&q.form?'<button class="btn sm sec" data-edit="'+q.id+'">修改報價單</button>':'')+(!isExpired(q)?'<button class="btn sm sec" data-void="'+q.id+'">設為已過期</button>':'<button class="btn sm sec" data-del="'+q.id+'" style="color:#B91C1C;border-color:#B91C1C">刪除</button>')+'</div>';
+  +'<div class="row" style="flex-wrap:wrap"><button class="btn sm" data-copy="'+q.id+'">複製給客人的文案</button><button class="btn sm sec" data-copyl="'+q.id+'">複製連結</button><button class="btn sm sec" data-qmore="'+q.id+'">'+(moreSet[q.id]?'收起更多':'更多')+'</button></div>'
+  +(moreSet[q.id]?'<div class="row" style="flex-wrap:wrap"><button class="btn sm sec" data-open="'+q.id+'">看客人頁</button>'
+  +(q.status==='未確認'&&q.form?'<button class="btn sm sec" data-edit="'+q.id+'">修改報價單</button>':'')+(!isExpired(q)?'<button class="btn sm sec" data-void="'+q.id+'">設為已過期</button>':'<button class="btn sm sec" data-del="'+q.id+'" style="color:#B91C1C;border-color:#B91C1C">刪除</button>')+'</div>':'');
  }
  return h+'</section>';
 }
@@ -544,6 +544,7 @@ function renderList(){
  rootEl.querySelectorAll('[data-qctc]').forEach(function(b){ b.onclick=function(){ var p=b.getAttribute('data-qctc').split('|'), q=find(p[0]); if(q) setTail(q,q.ctc===p[1]?'':p[1],q.src||''); }; });
  rootEl.querySelectorAll('[data-ct]').forEach(function(el){ el.onchange=function(){ var q=find(el.getAttribute('data-ct')); if(!q) return; Promise.resolve(api.updateQuote(q.token,{calTitle:el.value.trim(),calBase:(function(){var t=el.value.trim(),tl=tailOf(q.ctc,q.src); return (tl&&t.slice(-(tl.length+1))===' '+tl)?t.slice(0,-(tl.length+1)):t;})()})).then(function(){ return api.calSync?api.calSync(q.id,el.value.trim()):0; }).then(function(){ toast2('行事曆標題已更新'); }).catch(function(e){ alert2('儲存失敗（'+((e&&e.code)||'錯誤')+'）'); }); }; });
  bindBoard(); rootEl.querySelectorAll('[data-tg]').forEach(function(b){b.onclick=function(){var id=b.getAttribute('data-tg'); openSet[id]=!openSet[id]; renderList()}});
+ rootEl.querySelectorAll('[data-qmore]').forEach(function(b){b.onclick=function(){ var id=b.getAttribute('data-qmore'); moreSet[id]=!moreSet[id]; renderList(); }});
  rootEl.querySelectorAll('[data-open]').forEach(function(b){b.onclick=function(){ try{ window.open(BASE+find(b.getAttribute('data-open')).token,'_blank'); }catch(e){} }});
  rootEl.querySelectorAll('[data-copy]').forEach(function(b){b.onclick=function(){ var q=find(b.getAttribute('data-copy')); if(q) copyOut(q,'msg',Promise.resolve()); }});
  rootEl.querySelectorAll('[data-copyl]').forEach(function(b){b.onclick=function(){ var q=find(b.getAttribute('data-copyl')); if(q) copyOut(q,'link',Promise.resolve()); }});
