@@ -36,9 +36,8 @@ nav button { flex: 1; border: none; border-radius: 0; padding: 10px 0; color: va
 nav button.on { color: var(--navy); font-weight: 700; box-shadow: inset 0 3px 0 var(--navy); }
 
 /* 對話框 */
-.chat-tools { display: flex; margin-bottom: 8px; }
-.chat-tools button { width: 100%; min-height: 44px; }
-[data-chat-more] { margin-bottom: 8px; }
+.chat-tools { display: flex; gap: 8px; margin-bottom: 8px; position: sticky; top: 50px; z-index: 3; background: var(--bg); padding: 4px 0; }
+.chat-tools button { flex: 1; min-height: 44px; }
 #log { display: flex; flex-direction: column; gap: 8px; }
 .bubble { background: var(--card); border-radius: 12px; padding: 9px 12px; border: 1px solid var(--line); cursor: pointer; }
 .bubble small { display: block; color: var(--muted); }
@@ -167,6 +166,7 @@ main:has(#calgrid) { padding: 8px 4px; }
 .trow { display: flex; align-items: stretch; gap: 8px; padding: 10px 4px; border-bottom: 1px solid var(--line); cursor: pointer; background: var(--card); }
 .trow.late { background: var(--warn-bg); }
 .tt-time { width: 44px; flex: none; font-size: 13px; color: var(--muted); }
+.tt-time.tt-date { width: 78px; font-size: 12px; }
 .trow .bar { width: 4px; border-radius: 2px; flex: none; background: var(--blue); }
 .trow .bar.job { background: var(--orange); } .trow .bar.expense { background: var(--red); } .trow .bar.income { background: var(--green); }
 .tt-title { flex: 1; }

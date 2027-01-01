@@ -93,8 +93,8 @@ function chatView() {
   }).join('');
   const examples = ['-120晚餐', '+500 回收紙箱', '1105 14:00 03.西屯太平0.3 王小明 賴', '老婆上課 1109、10、11'];
   return `<div class="chat-wrap"><div class="chat">${banners.join('')}
-    <div class="chat-tools"><button type="button" data-chat-search>🔍 搜尋行程與收支</button></div>
-    ${hasMore ? '<button type="button" class="wide" data-chat-more>載入更多</button>' : ''}
+    <div class="chat-tools"><button type="button" data-chat-search>🔍 搜尋行程與收支</button>
+      ${hasMore ? '<button type="button" data-chat-more>載入更多</button>' : ''}</div>
     <div id="log">${log || `<div class="welcome"><div class="w-ico">💬</div><h3>打一句話就記好了</h3><p class="muted">支出、收入、工作、行程都打在下面，按 Enter 存檔。點一點試試看：</p>
       <div class="ex">${examples.map(x => `<button data-prefill="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`}</div>
     ${state.busy ? `<div class="msg bot"><div class="typing">${esc(state.busy)}</div></div>` : ''}</div>${chatPanel()}</div>`;
