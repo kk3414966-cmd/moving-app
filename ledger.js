@@ -284,7 +284,22 @@ export function monthStats(ym) {
   };
 }
 
-// 本月要繳的卡費 = 上個月各卡消費（扣掉退款）
+const ymStep = (ym, n) => { const [y, m] = ym.split('-').map(Number); return ymd(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return ymd(x); };
+// 帳單沒存起迄日時：用這期匯入明細的最早／最晚一天；上一期有明細就從它隔天起算（例：11/20–12/19）
+function statementPeriod(bank, st, prevSt) {
+  const datesOf = s => !s?.msgId ? [] : db.all('transactions')
+    .filter(t => t.account === bank && String(t.externalId || '').startsWith(s.msgId + '#') && t.type !== 'transfer')
+    .map(t => t.date).filter(Boolean).sort();
+  const dates = datesOf(st);
+  if (!dates.length) return null;
+  const to = dates[dates.length - 1], prevDates = datesOf(prevSt);
+  if (prevDates.length) return { from: addDays(prevDates[prevDates.length - 1], 1), to };
+  const x = new Date(to + 'T00:00:00'); x.setMonth(x.getMonth() - 1); x.setDate(x.getDate() + 1);
+  return { from: ymd(x), to };
+}
+
+// 本月要繳的卡費 = 上個月各卡消費（扣掉退款）。對話框提醒仍用「這個月截止」
 export function cardBills(ym) {
   const [y, m] = ym.split('-').map(Number);
   const prev = ymd(new Date(y, m - 2, 1)).slice(0, 7);
@@ -292,15 +307,25 @@ export function cardBills(ym) {
   const bills = Object.fromEntries(BANKS.map(b => [b, 0]));
   for (const t of txs) bills[t.account] += t.type === 'expense' ? +t.amount : t.type === 'income' ? -t.amount : 0;
   // 有抓到帳單的，直接用帳單上的「本期應繳」（截止日在這個月的那一期）
-  const cs = db.settings().cardStatements || {}, dueDate = {}, estimated = {};
+  const cs = db.settings().cardStatements || {}, dueDate = {}, estimated = {}, period = {};
   for (const b of BANKS) {
-    const st = (cs[b] || []).filter(s => (s.dueDate || '').slice(0, 7) === ym);
-    if (st.length) { bills[b] = sum(st); dueDate[b] = st.map(s => s.dueDate).sort().pop(); }
-    else estimated[b] = bills[b] > 0;
+    const list = cs[b] || [];
+    const st = list.filter(s => (s.dueDate || '').slice(0, 7) === ym);
+    if (st.length) {
+      bills[b] = sum(st); dueDate[b] = st.map(s => s.dueDate).sort().pop();
+      const pick = arr => arr.slice().sort((a, c) => (a.dueDate || '').localeCompare(c.dueDate || '')).pop();
+      const p = statementPeriod(b, pick(st), pick(list.filter(s => (s.dueDate || '').slice(0, 7) === prev)));
+      if (p) period[b] = p;
+    } else estimated[b] = bills[b] > 0;
   }
   const paid = db.all('transactions').filter(t => t.type === 'transfer' && monthOf(t.date) === ym);
   const paidBy = Object.fromEntries(BANKS.map(b => [b, sum(paid.filter(t => t.to === b))]));
-  return { prev, bills, total: sum(Object.values(bills), x => x), paidBy, dueDate, estimated };
+  return { prev, bills, total: sum(Object.values(bills), x => x), paidBy, dueDate, estimated, period };
+}
+
+// 統計頁看 ym 月：這個月刷的卡，對「截止日在下個月」的那一期帳單（各銀行結帳日不同，不看曆月）
+export function cardBillsForView(ym) {
+  return { ...cardBills(ymStep(ym, 1)), spendYm: ym };
 }
 
 export function recent(n = 40) {
