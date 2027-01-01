@@ -60,7 +60,8 @@ function hoursOf(e, c) {
   if (usesNewPay(e.date)) return hoursOfCrew(c, ackOf(staffById(c.sid), e.id));
   if (+c.hours > 0) return +c.hours;
   const a = ackOf(staffById(c.sid), e.id);
-  if (a.start && a.end) { const h = (new Date(a.end) - new Date(a.start)) / 36e5; if (h > 0) return Math.round(h * 2) / 2; }
+  const start = c.clockIn === null ? '' : (c.clockIn || a.start), end = c.clockOut === null ? '' : (c.clockOut || a.end);
+  if (start && end) { const h = (new Date(end) - new Date(start)) / 36e5; if (h > 0) return Math.round(h * 2) / 2; }
   return rules().tempHours;
 }
 const payAsOf = (c, st) => c?.payAs || (isCom(st) ? 'com' : 'hour');
@@ -157,7 +158,7 @@ const crewEntry = (st, old = {}) => ({
   bonus: +old.bonus || 0,
   junkParts: old.junkParts || JUNK_PARTS.map(p => p[0]),
   wasteParts: old.wasteParts || WASTE_PARTS.map(p => p[0]),
-  clockIn: old.clockIn || '', clockOut: old.clockOut || '', hoursSet: !!old.hoursSet,
+  clockIn: old.clockIn === null ? null : (old.clockIn || ''), clockOut: old.clockOut === null ? null : (old.clockOut || ''), hoursSet: !!old.hoursSet,
 });
 export async function assignCrew(eid, sids) {
   const e = db.get('events', eid); if (!e || !sids.length) return;
@@ -268,6 +269,13 @@ export function normHm(s) {
   return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 const isoOn = (date, hm) => { const t = normHm(hm); return t ? new Date(`${date}T${t}:00`).toISOString() : ''; };
+// 工作單上顯示的抵達／完成：null＝已清空，不要再帶入打卡時間
+export const clockShow = (stored, ackTime) => stored === null ? '' : (stored || ackTime || '');
+// 儲存抵達／完成：空白就清掉（null），有填才寫時間
+export function clockSave(date, raw) {
+  if (!String(raw || '').trim()) return null;
+  return isoOn(date, raw) || null;
+}
 function newPayFields(e, list, on) {
   const amt0 = e.done && +e.amount ? +e.amount : '';
   const out = e.outCity != null ? !!e.outCity : +e.km > 0;
@@ -281,7 +289,7 @@ function newPayFields(e, list, on) {
     <div class="pc-row"><span>資源回收</span><input type="number" min="0" data-s-recycle value="${esc(e.payRecycle || '')}" placeholder="0"></div>
     <label class="check"><input type="checkbox" data-s-outcity ${out ? 'checked' : ''}> 有出外縣市（油資＝來回公里 × 15，無條件捨去到百元）</label>
     <div class="pc-row"><span>來回公里</span><input type="number" min="0" inputmode="numeric" data-s-km value="${esc(e.km || '')}" placeholder="台中市內免填"></div>
-    ${list.map(st => { const c = on.get(st.id) || crewEntry(st), a = ackOf(st, e.id); const cin = c.clockIn || a.start || '', cout = c.clockOut || a.end || '';
+    ${list.map(st => { const c = on.get(st.id) || crewEntry(st), a = ackOf(st, e.id); const cin = clockShow(c.clockIn, a.start), cout = clockShow(c.clockOut, a.end);
       return `<div class="pay-person ${on.has(st.id) ? '' : 'hide'}" data-s-row-of="${st.id}">
         <b>${esc(st.name)}</b>
         <div class="pc-row"><span>抵達</span><input type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="09:10" data-s-in="${st.id}" value="${hmLocal(cin)}"></div>
@@ -315,7 +323,7 @@ function readBox(box) {
       hours: hoursRaw === '' ? (+o.hours || 0) : +hoursRaw, hoursSet: hoursRaw !== '' || !!o.hoursSet,
       payAs: asBtn?.dataset.sAs || o.payAs || (isCom(st) ? 'com' : 'hour'), bonus: +val(`[data-s-bonus="${st.id}"]`) || 0,
       junkParts: partsOf('junkParts'), wasteParts: partsOf('wasteParts'),
-      clockIn: isoOn(e.date, val(`[data-s-in="${st.id}"]`)) || o.clockIn || '', clockOut: isoOn(e.date, val(`[data-s-out="${st.id}"]`)) || o.clockOut || '' };
+      clockIn: clockSave(e.date, val(`[data-s-in="${st.id}"]`)), clockOut: clockSave(e.date, val(`[data-s-out="${st.id}"]`)) };
   });
   const needBox = box.querySelector('[data-s-need]');
   const rec = { ...e, crew, km: +val('[data-s-km]') || 0, extraCost: +val('[data-s-extra]') || 0,
@@ -668,7 +676,7 @@ function dayWord(date, t) {
   if (date === addDays(t, -1)) return '昨天';
   return wd(date);
 }
-function chipOf(e) {
+export function chipOf(e) {
   if (e.done) return e.payWay === 'unpaid' ? ['還沒收錢', 'warn'] : ['已完成', 'ok'];
   if (unassigned(e)) return ['還沒派人', 'warn'];
   if (missing(e) > 0) return ['需要人手', 'warn'];
@@ -777,7 +785,37 @@ function staffLine(e, st) {
     ${loc.start && fromAddrOf(e) ? `<span data-s-geo="${loc.start.lat},${loc.start.lng}" data-addr="${esc(fromAddrOf(e))}"></span>` : ''}
     ${ph.before || ph.after ? `<button type="button" class="sm" data-s-photos="${st.id}" data-eid="${e.id}">照片 ${(ph.before || 0) + (ph.after || 0)}</button>` : ''}
     ${a.cash && !e.done ? `<button type="button" class="sm primary" data-s-cashok="${st.id}" data-eid="${e.id}">收 ${money(a.cash)}，確認</button>` : ''}
-    ${!a.got ? `<button type="button" class="sm" data-s-line="${st.id}" data-eid="${e.id}">傳賴</button>` : ''}</div>`;
+    ${!a.got ? `<button type="button" class="sm" data-s-line="${st.id}" data-eid="${e.id}">傳賴</button>` : ''}
+    ${canResetAck(e, st) ? `<button type="button" class="sm" data-s-reset="${st.id}" data-eid="${e.id}">重設</button>` : ''}</div>`;
+}
+const crewOf = (e, sid) => (e.crew || []).find(c => c.sid === sid) || {};
+function canResetAck(e, st) {
+  const a = ackOf(st, e.id), c = crewOf(e, st.id);
+  return !!(a.depart || a.start || a.end || c.clockIn || c.clockOut);
+}
+// 老闆重設這人這趟的打卡：出發／抵達／完成清掉，收到可留；工作單上的抵達／完成也清掉。不動帳本。
+export async function resetHelperAck(sid, eid) {
+  const st = staffById(sid), e = db.get('events', eid); if (!st || !e) return false;
+  try { await db.clearBoardAckSteps(st.token, eid); }
+  catch (err) { console.warn('重設打卡失敗', err); C?.toast('重設失敗，請確認網路後再試一次'); return false; }
+  const crew = (e.crew || []).map(c => c.sid === sid ? { ...c, clockIn: null, clockOut: null } : c);
+  await db.update('events', eid, { crew });
+  publishSoon(500);
+  return true;
+}
+function askResetAck(sid, eid) {
+  const st = staffById(sid), e = db.get('events', eid); if (!st || !e) return;
+  C.openModal(`${C.modalHead('重設打卡')}
+    <p>確定要重設「${esc(st.name)}」這趟的打卡嗎？</p>
+    <p class="muted">出發、抵達、完成會清掉，收到可以留著。工作狀態會回到還沒完成。</p>
+    <button type="button" class="wide" data-s-reset-no="${eid}">取消</button>
+    <button type="button" class="primary wide" data-s-reset-ok="${sid}" data-eid="${eid}">確定重設</button>`);
+}
+async function doResetAck(sid, eid) {
+  const st = staffById(sid); if (!st) return;
+  if (!await resetHelperAck(sid, eid)) return openCrew(eid);
+  C.toast(`已重設 ${st.name} 的打卡`);
+  C.render?.(); openCrew(eid);
 }
 const evName = e => e.title || [e.route, e.client].filter(Boolean).join(' ');
 function exportPayroll() {
@@ -792,7 +830,7 @@ function exportPayroll() {
 
 // ================= 按鈕 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-edit],[data-s-autonote],[data-s-job],[data-s-xls],[data-s-photos],[data-s-cashok],[data-s-as],[data-s-confirm],[data-s-post],[data-s-postmode],[data-s-undone],[data-jl-day],[data-jl-week],[data-jl-today]');
+  const t = ev.target.closest('[data-s-editor],[data-s-save],[data-s-line],[data-s-copy],[data-s-open],[data-s-del],[data-s-add],[data-s-rules],[data-s-take],[data-s-lineall],[data-s-payroll],[data-s-pm],[data-s-edit],[data-s-autonote],[data-s-job],[data-s-xls],[data-s-photos],[data-s-cashok],[data-s-as],[data-s-confirm],[data-s-post],[data-s-postmode],[data-s-undone],[data-s-reset],[data-s-reset-ok],[data-s-reset-no],[data-jl-day],[data-jl-week],[data-jl-today]');
   if (!t || !C) return;
   const d = t.dataset, box = t.closest('.crew'), e = box ? db.get('events', box.dataset.sEid) : null;
   if (d.jlDay) { listDay = d.jlDay; listWeek = mondayOf(listDay); C.render(); }
@@ -808,6 +846,9 @@ document.addEventListener('click', async ev => {
   else if (d.sPhotos) openPhotos(d.sPhotos, d.eid);
   else if (d.sCashok) confirmCash(d.sCashok, d.eid);
   else if (d.sUndone) undoDone(d.sUndone);
+  else if (d.sReset) askResetAck(d.sReset, d.eid);
+  else if (d.sResetOk) doResetAck(d.sResetOk, d.eid);
+  else if (d.sResetNo) openCrew(d.sResetNo);
   else if (d.sJob) openCrew(d.sJob);
   else if (d.sXls !== undefined) exportPayroll();
   else if (d.sAs) { const box2 = t.closest('.crew'); box2.querySelectorAll(`[data-s-as][data-sid="${d.sid}"]`).forEach(b => b.classList.toggle('on', b === t)); calcBox(box2); }
