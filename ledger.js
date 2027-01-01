@@ -17,6 +17,7 @@ export async function seed() {
   if (!db.all('categories').length) await db.addMany('categories', DEFAULT_CATEGORIES.map((c, i) => ({ ...c, id: 'cat' + i, order: i })));
   else for (const d of DEFAULT_CATEGORIES) { // 新版加的關鍵字補進去（使用者自己加的不動）
     const c = db.all('categories').find(x => x.name === d.name);
+    if (!c && d.name === '待確認') { await db.add('categories', { ...d, order: db.all('categories').length }); continue; }
     const add = c ? d.keywords.filter(k => !(c.keywords || []).includes(k)) : [];
     if (add.length) await db.update('categories', c.id, { keywords: [...(c.keywords || []), ...add] });
   }

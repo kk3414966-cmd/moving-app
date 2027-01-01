@@ -4,7 +4,7 @@ import { googleClientId } from './config.js';
 import * as db from './store.js';
 import { askClaude } from './ai.js';
 import { pdfToText } from './files.js';
-import { BANKS, ACTIVE_BANKS, ymd } from './parser.js';
+import { BANKS, ACTIVE_BANKS, ymd, DEFAULT_CATEGORIES } from './parser.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -114,6 +114,86 @@ export function fixInstallmentDates(items, text, subject, sentYmd) {
 // 帳單來了：同一期間、同一家卡的舊刷卡通知要換掉（年份差一年也算同一期間）
 export function notifyIdsToReplace(existing, bank, from, to) {
   return existing.filter(t => t.source === 'Gmail' && (t.externalId || '').includes('#notify#') && t.account === bank && dateInRange(t.date, from, to)).map(t => t.id);
+}
+
+// 國外消費帳單常把國別代碼（GBR、IRL、USA）當成店名；這種不能當完整商家
+export const isWeakMerchant = s => {
+  const t = String(s || '').trim();
+  return !t || /^[A-Z]{3}$/.test(t);
+};
+const amountInLine = (line, amount) => {
+  const n = String(Math.round(+amount || 0));
+  return n !== '0' && new RegExp(`(?:^|[^\\d])${n}(?:[^\\d]|$)`).test(String(line).replace(/,/g, ''));
+};
+const dateBits = date => {
+  if (!date || date.length < 10) return [];
+  const m = +date.slice(5, 7), d = +date.slice(8, 10);
+  return [date, date.replace(/-/g, '/'), `${m}/${d}`, `${date.slice(5, 7)}/${date.slice(8, 10)}`, `${m}月${d}日`];
+};
+function cleanMerchantLine(line, amount) {
+  let s = String(line || '');
+  s = s.replace(/\d{4}[\/\-.年]\d{1,2}[\/\-.月]\d{1,2}日?/g, ' ');
+  s = s.replace(/\b\d{1,2}[\/\-]\d{1,2}\b/g, ' ');
+  s = s.replace(/NT\$?\s*[\d,]+/gi, ' ').replace(/TWD\s*[\d,]+/gi, ' ');
+  const n = Math.round(+amount || 0);
+  if (n) {
+    s = s.replace(new RegExp(n.toLocaleString('en-US').replace(/,/g, ',?'), 'g'), ' ');
+    s = s.replace(new RegExp(`\\b${n}\\b`, 'g'), ' ');
+  }
+  return s.replace(/\s+/g, ' ').trim();
+}
+// 從帳單原文找出這筆的完整商店說明（含店名，不只國別）
+export function merchantFromStatement(it, text) {
+  const lines = String(text || '').split(/\n/);
+  const bits = dateBits(it.date);
+  const hits = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], next = lines[i + 1] || '';
+    if (amountInLine(line, it.amount)) hits.push(line);
+    else if (amountInLine(next, it.amount) && bits.some(d => line.includes(d))) hits.push(`${line} ${next}`);
+  }
+  const dated = hits.filter(l => bits.some(d => l.includes(d)));
+  const line = dated[0] || hits[0] || '';
+  const desc = cleanMerchantLine(line, it.amount);
+  return isWeakMerchant(desc) ? '' : desc;
+}
+export function pickMerchant(it, text) {
+  const merchant = String(it.merchant || it.note || '').trim();
+  const title = String(it.title || '').trim();
+  let note = merchant || title;
+  if (isWeakMerchant(note) && title && !isWeakMerchant(title)) note = title;
+  const fromLine = merchantFromStatement(it, text);
+  if (fromLine && (isWeakMerchant(note) || (note && fromLine.toLowerCase().includes(note.toLowerCase()) && fromLine.length > note.length + 2))) note = fromLine;
+  return note || merchant || title;
+}
+
+// 只有明確的廣告扣款才算廣告費；單有 Google（Google Pay、Google Play）不算
+export function isAdSpend(text) {
+  const t = String(text || '');
+  if (/GOOGLE\s*\*?\s*ADS|GOOGLEADS|GOOGLE\s*ADWORDS|\bADWORDS\b/i.test(t)) return true;
+  if (/FACEBK|FACEBOOK|META\s*\*?\s*ADS|FB\s*\*?\s*ADS/i.test(t)) return true;
+  return false;
+}
+const LOOSE_AD_KW = /^(google|google pay|googleplay|google play)$/i;
+// 匯入分類：廣告只認明確商家；關鍵字對得到才用該分類；否則待確認，不猜
+export function categorizeImport(note, kind, categories = DEFAULT_CATEGORIES) {
+  const text = String(note || ''), k = kind === 'income' ? 'income' : 'expense';
+  const cats = categories && categories.length ? categories : DEFAULT_CATEGORIES;
+  if (k === 'expense' && isAdSpend(text) && cats.some(c => c.name === '廣告費')) return '廣告費';
+  const list = cats.filter(c => (c.kind || 'expense') === k && c.name !== '待確認' && c.name !== '廣告費');
+  for (const c of list) if ((c.keywords || []).some(w => w && text.toLowerCase().includes(w.toLowerCase()))) return c.name;
+  const ad = cats.find(c => c.name === '廣告費' && (c.kind || 'expense') === k);
+  if (ad && (ad.keywords || []).some(w => w && !LOOSE_AD_KW.test(w.trim()) && text.toLowerCase().includes(w.toLowerCase()))) return '廣告費';
+  if (cats.some(c => c.name === '待確認')) return '待確認';
+  return k === 'income' ? '其他收入' : '其他支出';
+}
+export function prepareImportedItems(items, text, categories) {
+  return (items || []).map(it => {
+    if (it.error) return it;
+    const note = pickMerchant(it, text);
+    const kind = it.type === 'income' || it.kind === 'income' ? 'income' : 'expense';
+    return { ...it, note, category: categorizeImport(note, kind, categories) };
+  });
 }
 
 let gis;
@@ -239,7 +319,7 @@ export async function fetchCardTransactions(days = 40, onProgress = () => {}, hi
       } else if (/帳單/.test(subject)) task = 'statement';
       if (task !== 'statement') return [];
       // 帳單另外要一筆「本期應繳總額」，卡費就照帳單上的金額；分期請用本期入帳日／結帳日
-      const ask = `卡別：${bank}\n另外請在最後加一筆 kind=transfer、title=本期應繳總額、amount=本期應繳總金額（無需繳款填 0）、date=繳款截止日（YYYY-MM-DD）。\n分期付款（第N期、N/M期）的 date 請用本期入帳日或結帳日，不要用原始消費日。\n這封信的日期：${sent}\n帳單主旨：${subject}\n${text.slice(0, 55000)}`;
+      const ask = `卡別：${bank}\n另外請在最後加一筆 kind=transfer、title=本期應繳總額、amount=本期應繳總金額（無需繳款填 0）、date=繳款截止日（YYYY-MM-DD）。\n分期付款（第N期、N/M期）的 date 請用本期入帳日或結帳日，不要用原始消費日。\nmerchant 請填帳單上的完整商店說明，國外消費不要只填國別代碼（例如 GBR、IRL、USA），要把店名一起留下。\n分類：只有明確的廣告扣款（GOOGLE*ADS、FACEBK／Facebook／Meta 廣告）才用廣告費；單有 Google（Google Pay、Google Play）不要當廣告費。判斷不了就填待確認。\n這封信的日期：${sent}\n帳單主旨：${subject}\n${text.slice(0, 55000)}`;
       let found = undoubled(await askClaude(task, ask, sent));
       const out = [];
       found.forEach((it, i) => {
@@ -249,7 +329,8 @@ export async function fetchCardTransactions(days = 40, onProgress = () => {}, hi
           category: it.category, account: bank, note: it.merchant || it.title, title: it.title, source: 'Gmail', externalId: `${id}#${task}#${i}`, kindOfMail: task,
         });
       });
-      return fixInstallmentDates(out, text, subject, sent).map(({ title, ...rest }) => rest);
+      const cats = db.all('categories');
+      return prepareImportedItems(fixInstallmentDates(out, text, subject, sent), text, cats.length ? cats : DEFAULT_CATEGORIES).map(({ title, ...rest }) => rest);
     } catch (e) { return [{ error: `${bank}：${e.message}`, externalId: id }]; }
     finally { onProgress(`整理中… ${++finished}／${jobs.length} 封`); }
   });

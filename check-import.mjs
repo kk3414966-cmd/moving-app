@@ -2,9 +2,10 @@
 // 執行：node check-import.mjs
 import {
   STATEMENT_QUERY, shouldImportMail, isPromoMail, ymdWithMailYear, fixNotifyDates,
-  dateInRange, notifyIdsToReplace, fixInstallmentDates,
+  dateInRange, notifyIdsToReplace, fixInstallmentDates, prepareImportedItems, isAdSpend,
 } from './gmail.js';
 import { findDuplicate, weakerMatches } from './ledger.js';
+import { DEFAULT_CATEGORIES } from './parser.js';
 
 let failed = 0;
 const ok = (name, cond, detail = '') => {
@@ -87,6 +88,45 @@ ok('雲端發票不會讓卡片匯入被當成重複而略過', !findDuplicate(c
 ok('已有同卡 Gmail 紀錄仍算重複', findDuplicate(card, new Set(), [otherCard]));
 ok('匯入卡片時會挑出要換掉的手動現金', weakerMatches(card, [cash]).map(t => t.id).join() === 'c1');
 ok('匯入卡片時會挑出要換掉的雲端發票', weakerMatches(card, [invoice]).map(t => t.id).join() === 'e1');
+
+// ---- 4. 商家名稱與分類：國別代碼不夠、Google 不等於廣告費、判斷不了就待確認 ----
+const importCats = [
+  ...DEFAULT_CATEGORIES,
+  { name: '廣告費', kind: 'expense', work: true, keywords: ['Google'] },
+];
+const hsbcStmt = `匯豐信用卡帳單
+消費日  商店名稱                         消費地  金額
+2026/12/04  TAOBAO 125 LONDON              GBR    134
+2026/12/12  TAOBAO 125 LONDON              GBR    1,230
+2026/12/15  TAOBAO 125 LONDON              GBR    4,530
+2026/12/06  高鐵智慧型手機 Google TAIPEI           765
+2026/12/22  FACEBK *RT2RAMJZU4                    1,245
+2026/12/18  GOOGLE*ADS 1234567890                 2,000
+2026/12/20  UNKNOWN SHOP XYZ                      888`;
+const claudeGuess = [
+  { date: '2026-12-04', amount: 134, merchant: 'GBR', title: 'GBR', category: '廣告費', type: 'expense' },
+  { date: '2026-12-12', amount: 1230, merchant: 'GBR', title: 'GBR', category: '廣告費', type: 'expense' },
+  { date: '2026-12-15', amount: 4530, merchant: 'GBR', title: 'GBR', category: '廣告費', type: 'expense' },
+  { date: '2026-12-06', amount: 765, merchant: '高鐵智慧型手機 Google TAIPEI', title: '高鐵智慧型手機 Google TAIPEI', category: '廣告費', type: 'expense' },
+  { date: '2026-12-22', amount: 1245, merchant: 'FACEBK', title: 'FACEBK', category: '搬家', type: 'expense' },
+  { date: '2026-12-18', amount: 2000, merchant: 'GOOGLE*ADS', title: 'GOOGLE*ADS 1234567890', category: '其他支出', type: 'expense' },
+  { date: '2026-12-20', amount: 888, merchant: 'UNKNOWN SHOP XYZ', title: 'UNKNOWN SHOP XYZ', category: '其他支出', type: 'expense' },
+];
+const prepared = prepareImportedItems(claudeGuess, hsbcStmt, importCats);
+ok('12/04 GBR 134 補回淘寶店名', /TAOBAO/i.test(prepared[0].note) && prepared[0].note !== 'GBR', prepared[0].note);
+ok('12/12 GBR 1230 補回淘寶店名', /TAOBAO/i.test(prepared[1].note) && prepared[1].note !== 'GBR', prepared[1].note);
+ok('12/15 GBR 4530 補回淘寶店名', /TAOBAO/i.test(prepared[2].note) && prepared[2].note !== 'GBR', prepared[2].note);
+ok('淘寶 GBR 134 不因 Google 關鍵字變廣告費', prepared[0].category !== '廣告費', prepared[0].category);
+ok('淘寶不明分類標待確認', prepared[0].category === '待確認', prepared[0].category);
+ok('高鐵 Google TAIPEI 不是廣告費', prepared[3].category !== '廣告費', prepared[3].category);
+ok('高鐵消費歸交通', prepared[3].category === '交通', prepared[3].category);
+ok('高鐵備註保留完整說明', /高鐵/.test(prepared[3].note) && /Google/.test(prepared[3].note), prepared[3].note);
+ok('FACEBK 1245 歸廣告費', prepared[4].category === '廣告費', prepared[4].category);
+ok('FACEBK 備註看得到店名', /FACEBK/i.test(prepared[4].note), prepared[4].note);
+ok('GOOGLE*ADS 歸廣告費', prepared[5].category === '廣告費', prepared[5].category);
+ok('不明商家標待確認', prepared[6].category === '待確認', prepared[6].category);
+ok('單有 Google 不算廣告', !isAdSpend('高鐵智慧型手機 Google TAIPEI') && !isAdSpend('Google Pay') && !isAdSpend('GOOGLE PLAY'));
+ok('GOOGLE*ADS 與 FACEBK 算廣告', isAdSpend('GOOGLE*ADS 123') && isAdSpend('FACEBK *RT2RAMJZU4'));
 
 if (failed) {
   console.log(`\n${failed} 項失敗`);
