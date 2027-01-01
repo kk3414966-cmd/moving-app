@@ -1,15 +1,16 @@
-// 讀 Gmail 裡四家銀行的刷卡通知信與電子帳單（唯讀授權，不使用 Gmail 密碼）。
+// 讀 Gmail 裡四家銀行的信用卡電子帳單（唯讀授權，不使用 Gmail 密碼）。
+// 平常也只抓帳單：帳單是刷卡消費的依據；刷卡通知信日期常沒寫年份，又容易跟帳單重複。
 import { googleClientId } from './config.js';
 import * as db from './store.js';
 import { askClaude } from './ai.js';
 import { pdfToText } from './files.js';
-import { BANKS, ACTIVE_BANKS } from './parser.js';
+import { BANKS, ACTIVE_BANKS, ymd } from './parser.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 let token = null, tokenExp = 0;
 
-// 照使用者信箱裡實際的寄件者設定，只抓「消費通知」和「信用卡帳單」，廣告信、登入通知都不抓
+// 已知的銀行寄件者（含舊的消費通知寄件者，使用者若填了這些就不必再加一次）
 const DEFAULT_QUERY = {
   台新: 'from:webmaster@bhurecv.taishinbank.com.tw subject:信用卡電子帳單 -subject:說明書',
   匯豐: '(from:noreply@messaging.hsbc.com.tw subject:消費通知) OR (from:cards@estatements.hsbc.com.tw subject:信用卡帳單)',
@@ -17,13 +18,103 @@ const DEFAULT_QUERY = {
   玉山: 'from:estatement@esunbank.com subject:信用卡電子帳單',
 };
 
-// 以前的資料只抓每月帳單（帳單已經有全部明細，刷卡通知信就不用一封一封讀，省錢也比較快）
-const STATEMENT_QUERY = {
+// 只抓每月帳單（帳單已經有全部明細，刷卡通知信就不用一封一封讀，也不會重複）
+export const STATEMENT_QUERY = {
   台新: DEFAULT_QUERY.台新,
   匯豐: 'from:cards@estatements.hsbc.com.tw subject:信用卡帳單',
   聯邦: 'from:estatement@ebillv2.card.ubot.com.tw subject:信用卡電子帳單 -subject:入帳通知 -subject:繳款通知',
   玉山: DEFAULT_QUERY.玉山,
 };
+
+const pad = n => String(n).padStart(2, '0');
+
+// 廣告信主旨常夾「消費通知」（例如「匯豐卡消費通知，線上分期好匯分」），不當成刷卡
+export function isPromoMail(subject = '') {
+  if (/帳單/.test(subject) && !/消費通知/.test(subject)) return false;
+  return /好匯分|好滙分|線上分期|優惠|活動|行銷|廣告/.test(subject);
+}
+// 只匯帳單：有 PDF，或主旨寫帳單。消費通知、廣告信都不匯
+export function shouldImportMail(subject = '', hasPdf = false) {
+  if (isPromoMail(subject)) return false;
+  return hasPdf || /帳單/.test(subject);
+}
+
+// 信件寄出日（用 Date 標頭；沒有就用 Gmail 的 internalDate）
+export function mailYmd(msg) {
+  const raw = (msg.payload?.headers || []).find(h => h.name === 'Date')?.value;
+  const d = raw ? new Date(raw) : new Date(+msg.internalDate || Date.now());
+  return isNaN(d) ? ymd(new Date()) : ymd(d);
+}
+
+// 通知信常只寫 12/01：年份看這封信寄出的那天，寄出日之後的月日算去年（1 月讀到 12 月的信 → 去年 12 月）
+export function ymdWithMailYear(month, day, sentYmd) {
+  const [sy, sm, sd] = sentYmd.split('-').map(Number);
+  let y = sy;
+  const cand = Date.UTC(y, month - 1, day), sent = Date.UTC(sy, sm - 1, sd);
+  if (cand - sent > 2 * 864e5) y -= 1;
+  else if (sent - cand > 300 * 864e5) y += 1;
+  return `${y}-${pad(month)}-${pad(day)}`;
+}
+export function fixNotifyDates(items, text, sentYmd) {
+  const md = [...String(text).matchAll(/(\d{1,2})\/(\d{1,2})(?!\d)/g)].map(m => [+m[1], +m[2]]);
+  return items.map(it => {
+    const hit = md.find(([m, d]) => (it.date || '').slice(5) === `${pad(m)}-${pad(d)}`) || md[0];
+    const m = hit ? hit[0] : +(it.date || '').slice(5, 7), d = hit ? hit[1] : +(it.date || '').slice(8, 10);
+    if (!m || !d) return it;
+    return { ...it, date: ymdWithMailYear(m, d, sentYmd) };
+  });
+}
+
+// 通知信日期若被寫成隔年（2027-12-01），對帳單期間時把年份扳回期間內的那一年
+export function dateInRange(date, from, to) {
+  if (!date || !from || !to) return false;
+  if (date >= from && date <= to) return true;
+  const md = date.slice(5);
+  for (const y of [from.slice(0, 4), to.slice(0, 4)]) {
+    const shifted = `${y}-${md}`;
+    if (shifted >= from && shifted <= to) return true;
+  }
+  return false;
+}
+
+export function statementClose(subject, text, sentYmd) {
+  const blob = `${subject}\n${text}`;
+  let m = blob.match(/結帳日[期]?[:：\s]*(\d{2,4})[\/\-年.](\d{1,2})[\/\-月.](\d{1,2})/);
+  if (m) {
+    let y = +m[1]; if (y < 1911) y += 1911;
+    return `${y}-${pad(+m[2])}-${pad(+m[3])}`;
+  }
+  m = String(subject).match(/(\d{2,4})\s*年\s*(\d{1,2})\s*月/);
+  if (m) {
+    let y = +m[1]; if (y < 1911) y += 1911;
+    return `${y}-${pad(+m[2])}-01`;
+  }
+  return sentYmd || '';
+}
+const INST = /分期|第\s*\d+\s*期|\d+\s*[\/／]\s*\d+\s*期/;
+export function isInstallmentItem(it, text) {
+  if (INST.test(it.note || '') || INST.test(it.title || '')) return true;
+  const amt = String(it.amount);
+  return String(text || '').split(/\n/).some(l => (l.includes(amt) || l.replace(/,/g, '').includes(amt)) && INST.test(l));
+}
+// 分期常被記成原始消費日：改記在這期帳單的結帳日（或帳單月份），才會出現在被請款的那個月
+export function fixInstallmentDates(items, text, subject, sentYmd) {
+  const close = statementClose(subject, text, sentYmd), billYm = (close || '').slice(0, 7);
+  if (!billYm) return items;
+  const hasClose = /結帳日/.test(`${subject}\n${text}`);
+  return items.map(it => {
+    if (!isInstallmentItem(it, text)) return it;
+    if ((it.date || '').slice(0, 7) === billYm) return it;
+    if (it.date && it.date.slice(0, 7) > billYm) return it;
+    const date = hasClose && close.length === 10 ? close : `${billYm}-${(it.date || '01').slice(8) || '01'}`;
+    return { ...it, date };
+  });
+}
+
+// 帳單來了：同一期間、同一家卡的舊刷卡通知要換掉（年份差一年也算同一期間）
+export function notifyIdsToReplace(existing, bank, from, to) {
+  return existing.filter(t => t.source === 'Gmail' && (t.externalId || '').includes('#notify#') && t.account === bank && dateInRange(t.date, from, to)).map(t => t.id);
+}
 
 let gis;
 export function preload() {
@@ -114,9 +205,9 @@ export async function fetchCardTransactions(days = 40, onProgress = () => {}, hi
   for (const bank of ACTIVE_BANKS) {
     // 使用者填的寄件者：去掉 < > 空白，已經在預設清單裡的就不重複加
     const extra = (accounts.find(a => a.name === bank)?.sender || '').replace(/[<>\s]/g, '').split(/[,，;；]/)
-      .filter(s => s.includes('@') && !DEFAULT_QUERY[bank].includes(s));
+      .filter(s => s.includes('@') && !DEFAULT_QUERY[bank].includes(s) && !STATEMENT_QUERY[bank].includes(s));
     const q = history ? `(${STATEMENT_QUERY[bank]}) older_than:${days}d`
-      : `(${DEFAULT_QUERY[bank]})${extra.map(s => ` OR from:${s}`).join('')} newer_than:${days}d`;
+      : `(${STATEMENT_QUERY[bank]})${extra.map(s => ` OR from:${s}`).join('')} newer_than:${days}d`;
     let page = '';
     do { // 一頁最多 100 封，以前的帳單可能好幾年份，要一頁一頁翻
       const list = await gget(`messages?maxResults=100&q=${encodeURIComponent(q)}${page ? '&pageToken=' + page : ''}`);
@@ -136,6 +227,8 @@ export async function fetchCardTransactions(days = 40, onProgress = () => {}, hi
       const msg = await gget(`messages/${id}?format=full`);
       const parts = walk(msg.payload);
       const subject = (msg.payload.headers || []).find(h => h.name === 'Subject')?.value || '';
+      if (!shouldImportMail(subject, parts.pdfs.length > 0)) return [];
+      const sent = mailYmd(msg);
       let task = 'notify', text = `${subject}\n${parts.text || htmlText(parts.html)}`;
       if (parts.pdfs.length) {
         const att = parts.pdfs[0];
@@ -144,21 +237,19 @@ export async function fetchCardTransactions(days = 40, onProgress = () => {}, hi
         try { text = await pdfToText(buf, pwVariants(bank)); task = 'statement'; }
         catch (e) { return [{ error: `${bank}帳單（${subject}）：${e.message}`, externalId: id }]; }
       } else if (/帳單/.test(subject)) task = 'statement';
-      // 帳單另外要一筆「本期應繳總額」，卡費就照帳單上的金額
-      const ask = task === 'statement'
-        ? `卡別：${bank}\n另外請在最後加一筆 kind=transfer、title=本期應繳總額、amount=本期應繳總金額（無需繳款填 0）、date=繳款截止日（YYYY-MM-DD）。\n帳單主旨：${subject}\n${text.slice(0, 55000)}`
-        : `卡別：${bank}\n${text.slice(0, 55000)}`;
-      let found = await askClaude(task, ask);
-      if (task === 'statement') found = undoubled(found);
+      if (task !== 'statement') return [];
+      // 帳單另外要一筆「本期應繳總額」，卡費就照帳單上的金額；分期請用本期入帳日／結帳日
+      const ask = `卡別：${bank}\n另外請在最後加一筆 kind=transfer、title=本期應繳總額、amount=本期應繳總金額（無需繳款填 0）、date=繳款截止日（YYYY-MM-DD）。\n分期付款（第N期、N/M期）的 date 請用本期入帳日或結帳日，不要用原始消費日。\n這封信的日期：${sent}\n帳單主旨：${subject}\n${text.slice(0, 55000)}`;
+      let found = undoubled(await askClaude(task, ask, sent));
       const out = [];
       found.forEach((it, i) => {
         if (it.kind === 'transfer') { bills.push({ bank, amount: it.amount, dueDate: fixDue(subject, it.date), subject, msgId: id }); return; }
         out.push({
           type: it.kind === 'income' ? 'income' : 'expense', amount: it.amount, date: it.date, time: it.time,
-          category: it.category, account: bank, note: it.merchant || it.title, source: 'Gmail', externalId: `${id}#${task}#${i}`, kindOfMail: task,
+          category: it.category, account: bank, note: it.merchant || it.title, title: it.title, source: 'Gmail', externalId: `${id}#${task}#${i}`, kindOfMail: task,
         });
       });
-      return out;
+      return fixInstallmentDates(out, text, subject, sent).map(({ title, ...rest }) => rest);
     } catch (e) { return [{ error: `${bank}：${e.message}`, externalId: id }]; }
     finally { onProgress(`整理中… ${++finished}／${jobs.length} 封`); }
   });
@@ -171,16 +262,16 @@ export async function fetchCardTransactions(days = 40, onProgress = () => {}, hi
     const st = items.filter(x => !x.error && x.account === bank && x.kindOfMail === 'statement');
     if (!st.length) continue;
     const dates = st.map(x => x.date).sort(), from = dates[0], to = dates[dates.length - 1];
-    const inRange = x => x.account === bank && x.date >= from && x.date <= to;
+    const inRange = x => x.account === bank && dateInRange(x.date, from, to);
     const notifs = [...items.filter(x => !x.error && x.kindOfMail === 'notify' && inRange(x)),
       ...db.all('transactions').filter(t => t.source === 'Gmail' && (t.externalId || '').includes('#notify#') && inRange(t))];
     for (const s of st) {
       if (/[一-龥a-zA-Z]{2}/.test(s.note || '')) continue;
-      const hit = notifs.find(n => Math.abs(n.amount - s.amount) <= Math.max(3, s.amount * 0.05) && Math.abs(new Date(n.date) - new Date(s.date)) <= 4 * 864e5);
+      const hit = notifs.find(n => Math.abs(n.amount - s.amount) <= Math.max(3, s.amount * 0.05) && (Math.abs(new Date(n.date) - new Date(s.date)) <= 4 * 864e5 || n.date.slice(5) === s.date.slice(5)));
       if (hit) { s.note = hit.note; s.category = hit.category; }
     }
     items = items.filter(x => !(x.kindOfMail === 'notify' && inRange(x)));
-    replaceIds.push(...db.all('transactions').filter(t => t.source === 'Gmail' && (t.externalId || '').includes('#notify#') && inRange(t)).map(t => t.id));
+    replaceIds.push(...notifyIdsToReplace(db.all('transactions'), bank, from, to));
   }
   return { items, bills, replaceIds };
 }
