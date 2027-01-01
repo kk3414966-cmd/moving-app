@@ -576,9 +576,9 @@ export function openSearch(q0 = '') {
     searchTx = txs.map(t => t.id);
     const d2 = d => d.slice(0, 4) === today().slice(0, 4) ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : `${d.slice(0, 4)}/${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
     res.innerHTML = (hit.length ? `<h4 class="day-sec">行程 <small class="muted">${hit.length} 筆</small></h4>` : '')
-      + hit.map(e => `<div class="trow" data-c-ev="${e.id}"><span class="tt-time">${d2(e.date)}</span><span class="bar" style="background:${colorOf(e)}"></span><span class="tt-title">${esc(evTitle(e))}</span></div>`).join('')
+      + hit.map(e => `<div class="trow" data-c-ev="${e.id}"><span class="tt-time tt-date">${d2(e.date)}</span><span class="bar" style="background:${colorOf(e)}"></span><span class="tt-title">${esc(evTitle(e))}</span></div>`).join('')
       + (txs.length ? `<h4 class="day-sec">收支 <small class="muted">${txs.length} 筆</small><button class="primary sm" data-c-bulk="search">全部一起改</button></h4>` : '')
-      + txs.slice(0, 80).map(t => `<div class="trow" data-c-tx="${t.id}">${txInner(t).replace(/^<span class="tt-time">[^<]*<\/span>/, `<span class="tt-time">${d2(t.date)}</span>`)}</div>`).join('')
+      + txs.slice(0, 80).map(t => `<div class="trow" data-c-tx="${t.id}">${txInner(t).replace(/^<span class="tt-time">[^<]*<\/span>/, `<span class="tt-time tt-date">${d2(t.date)}</span>`)}</div>`).join('')
       + (hit.length || txs.length ? '' : '<p class="muted center">找不到</p>')
       // 平常只有最近 3 個月在手機裡，要找更早的按這個（全部讀一次，同一次打開只讀一次）
       + (db.isAllLoaded('events') ? '' : '<button class="wide" id="c-more">也找 3 個月以前的行程</button>');
