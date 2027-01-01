@@ -308,8 +308,10 @@ export function openForm(id, date, copyFrom, txId) {
     <div class="f-row ev amt-ev"><span>實收金額</span><div><b>$</b><input name="evAmt" type="number" inputmode="numeric" min="0" placeholder="做完再填" value="${src ? (src.done && +src.amount) || headAmt(src.title) || '' : ''}"></div></div>
     ${job ? `<button type="button" class="link-card mo" data-ev="${job.id}">🚚 這筆是工作「${esc(evTitle(job))}」的收入 › 打開行程</button>` : ''}
     <div class="f-row ev"><span>全天</span><label class="switch"><input type="checkbox" name="allDay" ${allDay ? 'checked' : ''}><i></i></label></div>
-    <div class="f-row"><span id="start-l">開始</span><div><input type="date" name="date" value="${e.date}"><span class="tp tm" data-tp="time" data-v="${startT}"></span></div></div>
-    <div class="f-row ev"><span>結束</span><div><input type="date" name="endDate" value="${endO.date}"><span class="tp tm" data-tp="endTime" data-v="${endO.time}"></span></div></div>
+    <div class="f-row"><span id="start-l">開始</span><div><input type="date" name="date" value="${e.date}"></div></div>
+    <div class="f-row tm"><span>時間</span><div><span class="tp" data-tp="time" data-v="${startT}"></span></div></div>
+    <div class="f-row ev"><span>結束</span><div><input type="date" name="endDate" value="${endO.date}"></div></div>
+    <div class="f-row ev tm"><span>結束時間</span><div><span class="tp" data-tp="endTime" data-v="${endO.time}"></span></div></div>
     <div class="f-row tm"><span>時制</span><div><button type="button" class="link" data-c-tf>${tfLabel()}</button></div></div>
     <div class="f-row ev"><span>重複</span><select name="repeat">${Object.entries(REPEAT).map(([v, t]) => `<option value="${v}" ${(e.repeat || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="f-row ev"><span>客源</span><select name="lead">${L.leadOptions(e.lead)}</select></div>
