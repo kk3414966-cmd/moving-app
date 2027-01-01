@@ -152,7 +152,7 @@ const instDated = fixInstallmentDates(
   instStmt, '台新銀行2026年12月信用卡電子帳單', '2026-12-14',
 );
 const instPrep = prepareImportedItems(instDated, instStmt, importCats);
-ok('分期改記帳單月後 memo 仍留原始消費那一行', instPrep[0].date === '2026-12-12' && instPrep[0].memo.includes('2026/09/16') && instPrep[0].memo.includes('桃桃喜') && /分期/.test(instPrep[0].memo) && /1,?250/.test(instPrep[0].memo), `${instPrep[0].date}｜${instPrep[0].memo}`);
+ok('分期改記帳單月後 memo 仍留原始消費那一行', instPrep[0].date === '2026-12-12' && instPrep[0].memo.includes('2026/09/16') && instPrep[0].memo.includes('桃桃喜') && /分期/.test(instPrep[0].memo) && /1,?250/.test(instPrep[0].memo) && !/結帳日/.test(instPrep[0].memo), `${instPrep[0].date}｜${instPrep[0].memo}`);
 const instAgain = prepareImportedItems(instPrep, instStmt, importCats);
 ok('memo 已有帳單原文就不重複貼', instAgain[0].memo === instPrep[0].memo, instAgain[0].memo);
 

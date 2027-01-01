@@ -147,15 +147,17 @@ export function statementLineRaw(it, text) {
   const lines = String(text || '').split(/\n/);
   const bits = dateBits(it.date);
   const keys = [it.note, it.merchant, it.title].map(s => String(s || '').trim()).filter(s => s && !isWeakMerchant(s));
+  const header = /結帳日|本期應繳|上期餘額|繳款截止|最低應繳/;
   const hits = [];
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i], next = lines[i + 1] || '';
-    if (amountInLine(line, it.amount)) hits.push(line);
-    else if (amountInLine(next, it.amount) && bits.some(d => line.includes(d))) hits.push(`${line}\n${next}`);
+    const line = lines[i], prev = lines[i - 1] || '';
+    if (!amountInLine(line, it.amount) || header.test(line)) continue;
+    hits.push(line);
+    if (prev && !amountInLine(prev, it.amount) && !header.test(prev) && (bits.some(d => prev.includes(d)) || keys.some(k => prev.toLowerCase().includes(k.toLowerCase())))) hits.push(`${prev}\n${line}`);
   }
   const named = hits.filter(l => keys.some(k => l.toLowerCase().includes(k.toLowerCase())));
   const dated = hits.filter(l => bits.some(d => l.includes(d)));
-  return named.find(l => dated.includes(l)) || dated[0] || named[0] || hits[0] || '';
+  return named.find(l => dated.includes(l)) || named[0] || dated[0] || hits[0] || '';
 }
 // 從帳單原文找出這筆的完整商店說明（含店名，不只國別）
 export function merchantFromStatement(it, text) {
