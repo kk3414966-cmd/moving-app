@@ -583,10 +583,10 @@ async function importBillFile(file, bank) {
     const pw = db.settings().pdfPasswords || {};
     const text = await F.fileToText(file, [pw[bank], pw.all]);
     toast('整理消費明細中…');
-    const found = await askClaude('statement', `卡別：${bank}\n分期付款（第N期、N/M期）的 date 請用本期入帳日或結帳日，不要用原始消費日。\n${text.slice(0, 55000)}`);
+    const found = await askClaude('statement', `卡別：${bank}\n分期付款（第N期、N/M期）的 date 請用本期入帳日或結帳日，不要用原始消費日。\nmerchant 請填帳單上的完整商店說明，國外消費不要只填國別代碼（例如 GBR、IRL、USA），要把店名一起留下。\n分類：只有明確的廣告扣款（GOOGLE*ADS、FACEBK／Facebook／Meta 廣告）才用廣告費；單有 Google（Google Pay、Google Play）不要當廣告費。判斷不了就填待確認。\n${text.slice(0, 55000)}`);
     const rows = found.map((it, i) => ({ type: it.kind === 'income' ? 'income' : 'expense', amount: it.amount, date: it.date, time: it.time, category: it.category,
-      account: bank, note: it.merchant || it.title, title: it.title, source: '匯入檔', externalId: `${file.name}#${i}` })).filter(x => x.amount > 0);
-    reviewImport(G.fixInstallmentDates(rows, text, file.name, '').map(({ title, ...rest }) => rest), `${bank} 帳單匯入`);
+      account: bank, note: it.merchant || it.title, title: it.title, merchant: it.merchant, source: '匯入檔', externalId: `${file.name}#${i}` })).filter(x => x.amount > 0);
+    reviewImport(G.prepareImportedItems(G.fixInstallmentDates(rows, text, file.name, ''), text, L.categories()).map(({ title, merchant, ...rest }) => rest), `${bank} 帳單匯入`);
   } catch (e) { toast(e.message); }
 }
 

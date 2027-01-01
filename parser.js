@@ -49,6 +49,7 @@ export const DEFAULT_CATEGORIES = [
   { name: '娛樂', kind: 'expense', work: false, keywords: ['電影', '唱歌', '遊戲', '旅遊'] },
   { name: '醫療', kind: 'expense', work: false, keywords: ['醫', '藥', '掛號', '牙'] },
   { name: '孝親', kind: 'expense', work: false, keywords: ['孝親', '爸', '媽', '紅包'] },
+  { name: '待確認', kind: 'expense', work: false, keywords: [] },
   { name: '其他支出', kind: 'expense', work: false, keywords: [] },
 ];
 
