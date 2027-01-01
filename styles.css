@@ -22,7 +22,7 @@ header { position: sticky; top: 0; z-index: 5; display: flex; align-items: cente
 header h1 { font-size: 18px; margin: 0; flex: 1; }
 header #net { font-size: 13px; background: #fff3; border-radius: 6px; padding: 0 6px; }
 header #net:empty { display: none; }
-#gear { background: none; border: none; color: #fff; font-size: 22px; padding: 0 4px; }
+#gear { background: none; border: none; color: #fff; font-size: 22px; padding: 0; min-width: 44px; min-height: 44px; }
 main { padding: 12px 16px; max-width: 760px; margin: 0 auto; }
 
 #bottom { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid var(--line); z-index: 6; padding-bottom: env(safe-area-inset-bottom); }
@@ -126,7 +126,7 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; }
 /* 行事曆（仿 TimeTree） */
 .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .cal-head h2 { font-size: 20px; margin: 0; }
-.cal-head button { padding: 4px 10px; margin-left: 4px; }
+.cal-head button { padding: 4px 10px; margin-left: 4px; min-height: 44px; min-width: 44px; }
 main:has(#calgrid) { padding: 8px 4px; }
 .grid.tt { gap: 0; background: var(--card); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
 .grid.tt .wk { padding: 4px 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 12px; }
@@ -166,9 +166,9 @@ button.wide { width: 100%; margin-top: 12px; padding: 12px; }
 
 /* ===== 行事曆 v3（照 TimeTree） ===== */
 .cal-tools { display: flex; align-items: center; gap: 4px; }
-.cal-tools button { padding: 4px 9px; font-size: 14px; }
+.cal-tools button { padding: 4px 9px; font-size: 14px; min-height: 44px; min-width: 44px; }
 .seg-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin-left: 2px; }
-.seg-toggle button { border: none; border-radius: 0; padding: 4px 12px; }
+.seg-toggle button { border: none; border-radius: 0; padding: 4px 12px; min-height: 44px; min-width: 44px; }
 .seg-toggle button.on { background: #2ecc87; color: #fff; }
 main:has(.tmonth), main:has(.tweekview) { padding: 6px 0 80px; }
 main:has(.tmonth) .cal-head, main:has(.tweekview) .cal-head { padding: 0 8px; }
@@ -274,14 +274,14 @@ td.ttl { text-align: left !important; }
   .seg { height: 17px; line-height: 17px; font-size: 13px; padding: 0 5px; }
   .tt-more { font-size: 12px; left: 6px; }
   .cal-head h2 { font-size: 24px; }
-  .cal-tools button { font-size: 15px; padding: 6px 12px; }
+  .cal-tools button { font-size: 15px; padding: 6px 12px; min-height: 44px; }
   .wrow { min-height: 80px; } .wi { font-size: 16px; }
   .fab { right: 32px; bottom: 90px; width: 64px; height: 64px; }
 }
 .cal-head h2 { white-space: nowrap; font-size: 18px; }
 .cal-tools { gap: 3px; flex-wrap: nowrap; }
-.cal-tools button { padding: 4px 7px; white-space: nowrap; }
-.seg-toggle button { padding: 4px 9px; }
+.cal-tools button { padding: 4px 7px; white-space: nowrap; min-height: 44px; min-width: 44px; }
+.seg-toggle button { padding: 4px 9px; min-height: 44px; }
 .swatch { width: 44px !important; height: 34px; padding: 2px; flex: none; }
 .f-row .wide-label { width: auto; flex: 1; }
 .row-between { display: flex; justify-content: space-between; align-items: center; }
@@ -468,9 +468,12 @@ button.sm { padding: 3px 10px; font-size: 13px; white-space: nowrap; }
 .cms-catmine button { border: 0; background: none; cursor: pointer; padding: 0 0 0 4px; }
 
 /* ===== 2026/12/1 行事曆變清楚：上面切換、每天右下收支合計 ===== */
-.cal-show { display: flex; align-items: center; gap: 6px; padding: 2px 8px 6px; flex-wrap: wrap; }
-.cal-show button { font-size: 13px; padding: 3px 12px; border-radius: 14px; }
-.cal-show button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.cal-show { display: flex; align-items: center; gap: 6px; padding: 2px 8px 6px; flex-wrap: wrap; position: relative; }
+.cal-show > button { font-size: 14px; padding: 8px 14px; border-radius: 14px; min-height: 44px; }
+.cal-show .filter-menu { display: none; position: absolute; left: 8px; top: 100%; z-index: 8; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px #0002; padding: 6px; min-width: 160px; }
+.cal-show.open .filter-menu { display: flex; flex-direction: column; gap: 4px; }
+.cal-show .filter-menu button { font-size: 15px; padding: 10px 14px; border-radius: 10px; min-height: 44px; text-align: left; }
+.cal-show .filter-menu button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
 .cal-show .muted { font-size: 12px; margin-left: auto; }
 .tc { min-height: 104px; }
 .tt-sum { position: absolute; right: 2px; bottom: 1px; display: flex; flex-direction: column; align-items: flex-end; font-size: 9.5px; line-height: 11px; pointer-events: none; }

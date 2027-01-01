@@ -137,11 +137,13 @@ export function calView() {
     <div id="calgrid" class="tmonth">${html}</div>${fab()}`;
 }
 
+const showName = () => (SHOWS.find(([k]) => k === show()) || SHOWS[0])[1];
 const head = title => `<div class="cal-head"><h2>${title}</h2>
   <div class="cal-tools"><button data-c-search aria-label="搜尋">🔍</button><button data-c-today>今天</button>
   <button data-c-prev aria-label="上一個">‹</button><button data-c-next aria-label="下一個">›</button>
   <span class="seg-toggle"><button data-c-mode="month" class="${C.state.calMode !== 'week' ? 'on' : ''}">月</button><button data-c-mode="week" class="${C.state.calMode === 'week' ? 'on' : ''}">週</button></span></div></div>
-  <div class="cal-show">${SHOWS.map(([k, t]) => `<button data-c-show="${k}" class="${show() === k ? 'on' : ''}">${t}</button>`).join('')}
+  <div class="cal-show ${C.state.calFilterOpen ? 'open' : ''}"><button type="button" data-c-filter>篩選：${showName()}</button>
+    <div class="filter-menu">${SHOWS.map(([k, t]) => `<button data-c-show="${k}" class="${show() === k ? 'on' : ''}">${t}</button>`).join('')}</div>
     ${show() === 'money' ? '' : '<span class="muted">每天右下：<b class="g">+收入</b> <b class="r">−支出</b></span>'}</div>`;
 const fab = () => `<button class="fab" data-c-new aria-label="新增行程">＋</button>`;
 
@@ -584,7 +586,7 @@ function openSearch(q0 = '') {
 
 // ================= 點擊 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-c-pub],[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv],[data-c-show],[data-c-pick],[data-c-pickon],[data-c-bulk],[data-c-bulkset],[data-c-bulkok]');
+  const t = ev.target.closest('[data-c-pub],[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv],[data-c-show],[data-c-filter],[data-c-pick],[data-c-pickon],[data-c-bulk],[data-c-bulkset],[data-c-bulkok]');
   if (!t) return;
   ev.stopPropagation();
   const d = t.dataset, st = C.state;
@@ -630,7 +632,8 @@ document.addEventListener('click', async ev => {
   }
   else if (d.cDone) markDone(d.cDone);
   else if (d.cMode) { st.calMode = d.cMode; st.weekOff = 0; C.render(); }
-  else if (d.cShow) { st.calShow = d.cShow; try { localStorage.calShow = d.cShow; } catch { } C.render(); }
+  else if (d.cFilter !== undefined) { st.calFilterOpen = !st.calFilterOpen; C.render(); }
+  else if (d.cShow) { st.calShow = d.cShow; st.calFilterOpen = false; try { localStorage.calShow = d.cShow; } catch { } C.render(); }
   else if (d.cToday !== undefined) { st.calYm = today().slice(0, 7); st.selDay = today(); st.weekOff = 0; C.render(); }
   else if (d.cSearch !== undefined) openSearch();
   else if (d.cWeek) { st.weekOff = (st.weekOff || 0) + +d.cWeek; C.render(); }
