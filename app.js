@@ -143,7 +143,7 @@ function leadTip(evs, pick) {
   return `<div class="tip"><div class="tip-h">${evs.length} 件・${pick ? '直接選客源就會存' : '點一筆可以看／修改'}</div>${rows}</div>`;
 }
 
-// 統計同一頁：用全部／公／私和帳戶篩選；選了某張卡就顯示本月應繳
+// 統計同一頁：用全部／公／私和帳戶篩選；選了某張卡就顯示下個月要繳
 function txTitle(t) {
   const ev = t.eventId && db.get('events', t.eventId);
   return ev ? evTitle(ev) : (t.note || t.category);
@@ -212,16 +212,17 @@ function statsFold(title, body) {
   return `<details class="stat-fold"><summary>${title}</summary>${body}</details>`;
 }
 function cardBillRows(bills) {
-  return BANKS.filter(b => ACTIVE_BANKS.includes(b) || bills.bills[b] || bills.paidBy[b]).map(b => `<tr><td>${b}</td><td>${money(bills.bills[b])}${bills.estimated[b] ? '<small>估計</small>' : ''}</td>
+  return BANKS.filter(b => ACTIVE_BANKS.includes(b) || bills.bills[b] || bills.paidBy[b]).map(b => `<tr><td>${b}</td><td>${money(bills.bills[b])}${bills.estimated[b] ? '<small>估算</small>' : ''}</td>
       <td>${bills.dueDate[b] ? md(bills.dueDate[b]) : ''}</td><td>${bills.paidBy[b] ? '已繳 ' + money(bills.paidBy[b]) : ''}</td></tr>`).join('');
 }
-function cardPeriodTxs(card, prev) {
-  return db.all('transactions').filter(t => t.account === card && t.date.slice(0, 7) === prev && t.type !== 'transfer');
+function cardPeriodTxs(card, bills, ym) {
+  const p = bills.period?.[card];
+  return db.all('transactions').filter(t => t.account === card && t.type !== 'transfer' && (p ? t.date >= p.from && t.date <= p.to : t.date.slice(0, 7) === ym));
 }
 
 function statsView() {
-  db.ensureMonths(state.statsYm, 6); // 舊月份、近 6 個月趨勢：沒讀過的才去讀
-  const ym = state.statsYm, s = L.monthStats(ym), code = L.codes(), bills = L.cardBills(ym);
+  db.ensureMonths(state.statsYm, 6, 1); // 舊月份、近 6 個月趨勢、下個月繳款：沒讀過的才去讀
+  const ym = state.statsYm, s = L.monthStats(ym), code = L.codes(), bills = L.cardBillsForView(ym);
   const trend = [-5, -4, -3, -2, -1, 0].map(n => { const m = ymAdd(ym, n); return { m, s: L.monthStats(m) }; });
   const txs = statsMonthTxs(ym);
   const biz = state.statsBiz || '', acc = state.statsAcc || '';
@@ -243,18 +244,19 @@ function statsView() {
   const leadRows = Object.entries(leadMap).sort((a, b) => b[1].n - a[1].n);
   const svc = Object.entries(s.service).sort((a, b) => b[1].count - a[1].count);
   const cardOn = L.isCard(acc);
-  const cardCharges = cardOn ? cardPeriodTxs(acc, bills.prev) : [];
+  const cardCharges = cardOn ? cardPeriodTxs(acc, bills, ym) : [];
+  const cardPeriod = cardOn && bills.period?.[acc];
   const head = `<div class="month-nav"><button data-stats="-1">‹</button><h2>${ym.replace('-', ' 年 ')} 月</h2><button data-stats="1">›</button></div>`;
 
   return `${head}${statsFilterBar(ym)}
-    ${cardOn ? `<section><h3>${esc(acc)} 本月應繳</h3>
+    ${cardOn ? `<section><h3>${esc(acc)} 下個月要繳</h3>
       <table class="formula">
-        <tr><td>應繳${bills.estimated[acc] ? ' <small class="muted">估計</small>' : ''}</td><td>${money(bills.bills[acc] || 0)}</td></tr>
+        <tr><td>下個月要繳${bills.estimated[acc] ? ' <small class="muted">估算</small>' : ''}</td><td>${money(bills.bills[acc] || 0)}</td></tr>
         ${bills.dueDate[acc] ? `<tr><td>截止日</td><td>${md(bills.dueDate[acc])}</td></tr>` : ''}
         ${bills.paidBy[acc] ? `<tr><td>已繳</td><td>${money(bills.paidBy[acc])}</td></tr>` : ''}
       </table>
-      <p class="muted">${bills.estimated[acc] ? '還沒抓到帳單，先用上個月刷的錢估。' : '照銀行帳單上的「本期應繳」。'}繳完在對話框打「繳${esc(acc)} 金額」。</p>
-      <h4>${bills.prev.replace('-', '/')} 月刷的 <small class="muted">點一筆可以改</small></h4>
+      <p class="muted">${bills.estimated[acc] ? '還沒抓到帳單，先用這個月刷的錢估算。' : '照銀行帳單上的「本期應繳」。'}繳完在對話框打「繳${esc(acc)} 金額」。</p>
+      <h4>${cardPeriod ? `${md(cardPeriod.from)}–${md(cardPeriod.to)} ` : `${ym.replace('-', '/')} 月`}刷的 <small class="muted">點一筆可以改</small></h4>
       ${statsRecList(cardCharges)}
     </section>` : ''}
     ${biz === '私' ? `<section><h3>這個月剩多少</h3>
@@ -277,9 +279,9 @@ function statsView() {
     ${!acc ? `<section><h3>付款方式 <small class="muted">點一列看這張卡／現金的明細</small></h3>
       ${statsGroupRows(statsAccGroups(filtered))}
     </section>` : ''}
-    ${!cardOn ? statsFold('本月要繳的卡費',
-      `<p class="muted">照銀行帳單上的「本期應繳」；還沒抓到帳單的標「估計」（用上個月刷的錢估）。選上面某一張卡，可以看這張卡的應繳和刷卡明細。</p>
-      <table><tr><th>卡</th><th>應繳</th><th>截止日</th><th></th></tr>${cardBillRows(bills)}
+    ${!cardOn ? statsFold('這個月刷的卡（下個月繳）',
+      `<p class="muted">看這個月刷的卡：對「截止日在下個月」的那一期帳單（各銀行結帳日不同，例如 11/20–12/19）。還沒抓到帳單的標「估算」（用這個月刷的錢加總）。選上面某一張卡，可以看這張卡下個月要繳的金額和帳單期間的明細。</p>
+      <table><tr><th>卡</th><th>下個月要繳</th><th>截止日</th><th></th></tr>${cardBillRows(bills)}
       <tr class="total"><td>合計</td><td>${money(bills.total)}</td><td></td><td></td></tr></table>
       <p class="muted">繳完在對話框打「繳台新 12000」，會記成轉帳，不會重複算成花費。</p>`) : ''}
     ${showWork ? `${statsFold('每天明細 <small class="muted">點一下看那天的行事曆</small>',
