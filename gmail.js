@@ -142,20 +142,32 @@ function cleanMerchantLine(line, amount) {
   }
   return s.replace(/\s+/g, ' ').trim();
 }
-// 從帳單原文找出這筆的完整商店說明（含店名，不只國別）
-export function merchantFromStatement(it, text) {
+// 找出這筆在帳單上的原始那一行（分期改日期後，改用金額＋店名對）
+export function statementLineRaw(it, text) {
   const lines = String(text || '').split(/\n/);
   const bits = dateBits(it.date);
+  const keys = [it.note, it.merchant, it.title].map(s => String(s || '').trim()).filter(s => s && !isWeakMerchant(s));
   const hits = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i], next = lines[i + 1] || '';
     if (amountInLine(line, it.amount)) hits.push(line);
-    else if (amountInLine(next, it.amount) && bits.some(d => line.includes(d))) hits.push(`${line} ${next}`);
+    else if (amountInLine(next, it.amount) && bits.some(d => line.includes(d))) hits.push(`${line}\n${next}`);
   }
+  const named = hits.filter(l => keys.some(k => l.toLowerCase().includes(k.toLowerCase())));
   const dated = hits.filter(l => bits.some(d => l.includes(d)));
-  const line = dated[0] || hits[0] || '';
-  const desc = cleanMerchantLine(line, it.amount);
+  return named.find(l => dated.includes(l)) || dated[0] || named[0] || hits[0] || '';
+}
+// 從帳單原文找出這筆的完整商店說明（含店名，不只國別）
+export function merchantFromStatement(it, text) {
+  const desc = cleanMerchantLine(statementLineRaw(it, text), it.amount);
   return isWeakMerchant(desc) ? '' : desc;
+}
+// 備註留下帳單原文；已經有同一段就不重複貼
+export function memoWithStatementLine(memo, line) {
+  const raw = String(line || '').trim(), cur = String(memo || '');
+  if (!raw) return cur;
+  if (cur.includes(raw)) return cur;
+  return cur ? `${cur}\n${raw}` : raw;
 }
 export function pickMerchant(it, text) {
   const merchant = String(it.merchant || it.note || '').trim();
@@ -192,7 +204,8 @@ export function prepareImportedItems(items, text, categories) {
     if (it.error) return it;
     const note = pickMerchant(it, text);
     const kind = it.type === 'income' || it.kind === 'income' ? 'income' : 'expense';
-    return { ...it, note, category: categorizeImport(note, kind, categories) };
+    const memo = memoWithStatementLine(it.memo, statementLineRaw(it, text));
+    return { ...it, note, memo, category: categorizeImport(note, kind, categories) };
   });
 }
 

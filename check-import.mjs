@@ -127,6 +127,34 @@ ok('GOOGLE*ADS 歸廣告費', prepared[5].category === '廣告費', prepared[5].
 ok('不明商家標待確認', prepared[6].category === '待確認', prepared[6].category);
 ok('單有 Google 不算廣告', !isAdSpend('高鐵智慧型手機 Google TAIPEI') && !isAdSpend('Google Pay') && !isAdSpend('GOOGLE PLAY'));
 ok('GOOGLE*ADS 與 FACEBK 算廣告', isAdSpend('GOOGLE*ADS 123') && isAdSpend('FACEBK *RT2RAMJZU4'));
+ok('國外消費 memo 留下帳單原文', prepared[0].memo.includes('2026/12/04') && /TAOBAO/i.test(prepared[0].memo) && prepared[0].memo.includes('GBR') && prepared[0].memo.includes('134'), prepared[0].memo);
+
+// ---- 5. 每一筆都把帳單原文寫進 memo：國內消費、分期 ----
+const domesticStmt = `台新銀行信用卡電子帳單
+結帳日：2026/12/12
+消費日    說明              金額
+2026/12/03  全聯福利中心              680
+2026/12/06  高鐵智慧型手機 Google TAIPEI  765`;
+const domestic = prepareImportedItems(
+  [{ date: '2026-12-03', amount: 680, merchant: '全聯', title: '全聯', note: '全聯', type: 'expense' }],
+  domesticStmt, importCats,
+);
+ok('國內消費 note 維持短店名', domestic[0].note === '全聯' || domestic[0].note.includes('全聯'), domestic[0].note);
+ok('國內消費 memo 有完整帳單原文', domestic[0].memo.includes('2026/12/03') && domestic[0].memo.includes('全聯福利中心') && domestic[0].memo.includes('680'), domestic[0].memo);
+
+const instStmt = `台新銀行信用卡電子帳單
+結帳日：2026/12/12
+消費日    說明              金額
+2026/09/16  桃桃喜  分期 04/04   1,250
+2026/12/03  全聯              680`;
+const instDated = fixInstallmentDates(
+  [{ date: '2026-09-16', amount: 1250, merchant: '桃桃喜', title: '桃桃喜', note: '桃桃喜', type: 'expense', account: '台新' }],
+  instStmt, '台新銀行2026年12月信用卡電子帳單', '2026-12-14',
+);
+const instPrep = prepareImportedItems(instDated, instStmt, importCats);
+ok('分期改記帳單月後 memo 仍留原始消費那一行', instPrep[0].date === '2026-12-12' && instPrep[0].memo.includes('2026/09/16') && instPrep[0].memo.includes('桃桃喜') && /分期/.test(instPrep[0].memo) && /1,?250/.test(instPrep[0].memo), `${instPrep[0].date}｜${instPrep[0].memo}`);
+const instAgain = prepareImportedItems(instPrep, instStmt, importCats);
+ok('memo 已有帳單原文就不重複貼', instAgain[0].memo === instPrep[0].memo, instAgain[0].memo);
 
 if (failed) {
   console.log(`\n${failed} 項失敗`);
