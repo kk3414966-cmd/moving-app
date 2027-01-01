@@ -124,7 +124,7 @@ export function calView() {
     const segHtml = bars.map(sg => {
       const r = sg.it.rec, left = `calc(${sg.s} * 100% / 7 + 1px)`, width = `calc(${sg.e - sg.s + 1} * 100% / 7 - 2px)`, top = TOP + sg.lane * STEP;
       // 全天：整條色塊；有時間：用標籤顏色的文字（跟 TimeTree 一樣）
-      if (sg.it.kind === 'tx') return `<div class="seg txt" style="left:${left};width:${width};top:${top}px;color:${txColor(r)}">${esc(txLabel(r))}</div>`;
+      if (sg.it.kind === 'tx') return `<div class="seg txt" style="left:${left};width:${width};top:${top}px;color:${txColor(r)}">${r.type === 'income' ? '+' : r.type === 'expense' ? '−' : '⇄'}${Math.round(r.amount).toLocaleString('zh-TW')}</div>`;
       const c = colorOf(r), late = isLate(r) ? 'late' : '';
       return sg.it.bar
         ? `<div class="seg bar ${late}" data-evid="${r.id}" style="left:${left};width:${width};top:${top}px;background:${c}">${esc(evTitle(r))}</div>`
@@ -137,11 +137,13 @@ export function calView() {
     <div id="calgrid" class="tmonth">${html}</div>${fab()}`;
 }
 
+const showName = () => (SHOWS.find(([k]) => k === show()) || SHOWS[0])[1];
 const head = title => `<div class="cal-head"><h2>${title}</h2>
   <div class="cal-tools"><button data-c-search aria-label="搜尋">🔍</button><button data-c-today>今天</button>
   <button data-c-prev aria-label="上一個">‹</button><button data-c-next aria-label="下一個">›</button>
   <span class="seg-toggle"><button data-c-mode="month" class="${C.state.calMode !== 'week' ? 'on' : ''}">月</button><button data-c-mode="week" class="${C.state.calMode === 'week' ? 'on' : ''}">週</button></span></div></div>
-  <div class="cal-show">${SHOWS.map(([k, t]) => `<button data-c-show="${k}" class="${show() === k ? 'on' : ''}">${t}</button>`).join('')}
+  <div class="cal-show ${C.state.calFilterOpen ? 'open' : ''}"><button type="button" data-c-filter>篩選：${showName()}</button>
+    <div class="filter-menu">${SHOWS.map(([k, t]) => `<button data-c-show="${k}" class="${show() === k ? 'on' : ''}">${t}</button>`).join('')}</div>
     ${show() === 'money' ? '' : '<span class="muted">每天右下：<b class="g">+收入</b> <b class="r">−支出</b></span>'}</div>`;
 const fab = () => `<button class="fab" data-c-new aria-label="新增行程">＋</button>`;
 
@@ -306,12 +308,16 @@ export function openForm(id, date, copyFrom, txId) {
     <div class="f-row ev amt-ev"><span>實收金額</span><div><b>$</b><input name="evAmt" type="number" inputmode="numeric" min="0" placeholder="做完再填" value="${src ? (src.done && +src.amount) || headAmt(src.title) || '' : ''}"></div></div>
     ${job ? `<button type="button" class="link-card mo" data-ev="${job.id}">🚚 這筆是工作「${esc(evTitle(job))}」的收入 › 打開行程</button>` : ''}
     <div class="f-row ev"><span>全天</span><label class="switch"><input type="checkbox" name="allDay" ${allDay ? 'checked' : ''}><i></i></label></div>
-    <div class="f-row"><span id="start-l">開始</span><div><input type="date" name="date" value="${e.date}"><span class="tp tm" data-tp="time" data-v="${startT}"></span></div></div>
-    <div class="f-row ev"><span>結束</span><div><input type="date" name="endDate" value="${endO.date}"><span class="tp tm" data-tp="endTime" data-v="${endO.time}"></span></div></div>
+    <div class="f-row"><span id="start-l">開始</span><div><input type="date" name="date" value="${e.date}"></div></div>
+    <div class="f-row tm"><span>時間</span><div><span class="tp" data-tp="time" data-v="${startT}"></span></div></div>
+    <div class="f-row ev"><span>結束</span><div><input type="date" name="endDate" value="${endO.date}"></div></div>
+    <div class="f-row ev tm"><span>結束時間</span><div><span class="tp" data-tp="endTime" data-v="${endO.time}"></span></div></div>
     <div class="f-row tm"><span>時制</span><div><button type="button" class="link" data-c-tf>${tfLabel()}</button></div></div>
+    <details class="ev-more ev"><summary>重複、標籤、客源</summary>
     <div class="f-row ev"><span>重複</span><select name="repeat">${Object.entries(REPEAT).map(([v, t]) => `<option value="${v}" ${(e.repeat || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div class="f-row ev"><span>客源</span><select name="lead">${L.leadOptions(e.lead)}</select></div>
     <div class="f-row col ev"><span class="row-between">標籤<button type="button" class="link" data-c-labels>✎ 編輯標籤</button></span><div class="labels">${L.labels().map(l => `<label class="lb"><input type="radio" name="label" value="${l.id}" ${curLabel === l.id ? 'checked' : ''}><i style="background:${l.color}"></i>${esc(l.name || '　')}</label>`).join('')}</div></div>
+    </details>
     <div class="f-row col ei"><span>分類 <small class="muted" id="cat-guess"></small></span><input type="hidden" name="category"><div id="cat-box"></div></div>
     <div class="add-row hide" id="newcat"><input id="newcat-name" placeholder="新分類的名稱，例如：淘寶"><button type="button" class="primary" id="newcat-ok">加入</button></div>
     <div class="f-row ei"><span>公私</span><div class="seg-pick">${[['公', '公帳（工作）'], ['私', '私帳（自己）']].map(([v, t]) => `<label class="sp sp-biz"><input type="radio" name="biz" value="${v}" ${(tx0?.biz || '私') === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></div>
@@ -358,7 +364,7 @@ export function openForm(id, date, copyFrom, txId) {
     f.querySelectorAll('.ev').forEach(x => x.classList.toggle('hide', !isEv));
     f.querySelectorAll('.mo').forEach(x => x.classList.toggle('hide', isEv));
     f.querySelectorAll('.ei').forEach(x => x.classList.toggle('hide', isEv || k === 'transfer'));
-    f.querySelectorAll('.tm').forEach(t => t.classList.toggle('hide', isEv && f.allDay.checked));
+    f.querySelectorAll('.tm').forEach(t => t.classList.toggle('hide', (!isEv && t.classList.contains('ev')) || (isEv && f.allDay.checked)));
     if (isEv || k === 'transfer') f.querySelector('#newcat').classList.add('hide');
     f.querySelector('#start-l').textContent = isEv ? '開始' : '日期';
     f.querySelector('#acc-l').textContent = k === 'transfer' ? '繳哪張卡' : '付款';
@@ -556,7 +562,7 @@ export function openLabelEditor(back) {
 // ================= 搜尋 =================
 // 行程和收支都找得到；找到的收支可以「全部一起改」分類、公私（例：打 FACEBK → 一次改成廣告費／公帳）
 let searchQ = '', searchTx = [];
-function openSearch(q0 = '') {
+export function openSearch(q0 = '') {
   C.openModal(`<div class="sheet-head"><h3>搜尋</h3><button data-close>✕</button></div>
     <input id="c-q" placeholder="客人名字、地點、店名（例：FACEBK）" autocomplete="off" value="${esc(q0)}"><div id="c-res"></div>`);
   const q = document.querySelector('#c-q'), res = document.querySelector('#c-res');
@@ -568,11 +574,11 @@ function openSearch(q0 = '') {
     const hit = db.all('events').filter(e => `${e.title} ${e.note || ''}`.toLowerCase().includes(k)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 60);
     const txs = db.all('transactions').filter(t => !t.eventId && `${t.note || ''} ${t.category || ''} ${t.memo || ''}`.toLowerCase().includes(k)).sort((a, b) => b.date.localeCompare(a.date));
     searchTx = txs.map(t => t.id);
-    const d2 = d => d.slice(2).replace(/-/g, '/');
+    const d2 = d => d.slice(0, 4) === today().slice(0, 4) ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : `${d.slice(0, 4)}/${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
     res.innerHTML = (hit.length ? `<h4 class="day-sec">行程 <small class="muted">${hit.length} 筆</small></h4>` : '')
-      + hit.map(e => `<div class="trow" data-c-ev="${e.id}"><span class="tt-time">${d2(e.date)}</span><span class="bar" style="background:${colorOf(e)}"></span><span class="tt-title">${esc(evTitle(e))}</span></div>`).join('')
+      + hit.map(e => `<div class="trow" data-c-ev="${e.id}"><span class="tt-time tt-date">${d2(e.date)}</span><span class="bar" style="background:${colorOf(e)}"></span><span class="tt-title">${esc(evTitle(e))}</span></div>`).join('')
       + (txs.length ? `<h4 class="day-sec">收支 <small class="muted">${txs.length} 筆</small><button class="primary sm" data-c-bulk="search">全部一起改</button></h4>` : '')
-      + txs.slice(0, 80).map(t => `<div class="trow" data-c-tx="${t.id}">${txInner(t).replace(/^<span class="tt-time">[^<]*<\/span>/, `<span class="tt-time">${d2(t.date)}</span>`)}</div>`).join('')
+      + txs.slice(0, 80).map(t => `<div class="trow" data-c-tx="${t.id}">${txInner(t).replace(/^<span class="tt-time">[^<]*<\/span>/, `<span class="tt-time tt-date">${d2(t.date)}</span>`)}</div>`).join('')
       + (hit.length || txs.length ? '' : '<p class="muted center">找不到</p>')
       // 平常只有最近 3 個月在手機裡，要找更早的按這個（全部讀一次，同一次打開只讀一次）
       + (db.isAllLoaded('events') ? '' : '<button class="wide" id="c-more">也找 3 個月以前的行程</button>');
@@ -584,7 +590,7 @@ function openSearch(q0 = '') {
 
 // ================= 點擊 =================
 document.addEventListener('click', async ev => {
-  const t = ev.target.closest('[data-c-pub],[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv],[data-c-show],[data-c-pick],[data-c-pickon],[data-c-bulk],[data-c-bulkset],[data-c-bulkok]');
+  const t = ev.target.closest('[data-c-pub],[data-c-ev],[data-c-tx],[data-c-new],[data-c-edit],[data-c-dup],[data-c-copy],[data-c-del],[data-c-done],[data-c-mode],[data-c-today],[data-c-search],[data-c-week],[data-c-prev],[data-c-next],[data-c-labels],[data-c-tf],[data-c-mv],[data-c-show],[data-c-filter],[data-c-pick],[data-c-pickon],[data-c-bulk],[data-c-bulkset],[data-c-bulkok]');
   if (!t) return;
   ev.stopPropagation();
   const d = t.dataset, st = C.state;
@@ -630,7 +636,8 @@ document.addEventListener('click', async ev => {
   }
   else if (d.cDone) markDone(d.cDone);
   else if (d.cMode) { st.calMode = d.cMode; st.weekOff = 0; C.render(); }
-  else if (d.cShow) { st.calShow = d.cShow; try { localStorage.calShow = d.cShow; } catch { } C.render(); }
+  else if (d.cFilter !== undefined) { st.calFilterOpen = !st.calFilterOpen; C.render(); }
+  else if (d.cShow) { st.calShow = d.cShow; st.calFilterOpen = false; try { localStorage.calShow = d.cShow; } catch { } C.render(); }
   else if (d.cToday !== undefined) { st.calYm = today().slice(0, 7); st.selDay = today(); st.weekOff = 0; C.render(); }
   else if (d.cSearch !== undefined) openSearch();
   else if (d.cWeek) { st.weekOff = (st.weekOff || 0) + +d.cWeek; C.render(); }

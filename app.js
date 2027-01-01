@@ -19,7 +19,7 @@ const today = () => ymd(new Date());
 const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); return ymd(new Date(y, m - 1 + n, 1)).slice(0, 7); };
 
-const state = { tab: 'chat', calYm: today().slice(0, 7), calMode: 'month', selDay: today(), statsYm: today().slice(0, 7), pending: null, busy: '' };
+const state = { tab: 'chat', calYm: today().slice(0, 7), calMode: 'month', selDay: today(), statsYm: today().slice(0, 7), pending: null, busy: '', chatDays: 3 };
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -69,9 +69,17 @@ function chatView() {
   const banners = [];
   if (d <= 10 && unpaid.length) banners.push(`<div class="banner" data-go="stats">💳 本月要繳卡費 ${money(bills.total)}（${unpaid.map(b => `${b} ${money(bills.bills[b])}`).join('、')}）</div>`);
   if (open) banners.push(`<div class="banner warn" data-go="cal">⚠ 有 ${open} 筆過去的工作還沒記收入</div>`);
-  // 同一句話記出來的幾筆放在一起
+  // 同一句話記出來的幾筆放在一起。先只顯示最近幾天，更早的按「載入更多」
+  const days = state.chatDays || 3;
+  const from = ymd(new Date(Date.now() - (days - 1) * 864e5));
+  const allRecent = L.recent(400);
+  const shown = allRecent.filter(it => {
+    const day = it.rec.createdAt ? ymd(new Date(it.rec.createdAt)) : (it.rec.date || '');
+    return !day || day >= from;
+  });
+  const hasMore = shown.length < allRecent.length;
   const groups = [];
-  for (const it of L.recent(60)) {
+  for (const it of shown) {
     const g = groups[groups.length - 1], key = `${it.rec.raw || it.rec.id}|${(it.rec.createdAt || '').slice(0, 16)}`;
     if (g && g.key === key) g.items.push(it); else groups.push({ key, raw: it.rec.raw, at: it.rec.createdAt, items: [it] });
   }
@@ -85,6 +93,8 @@ function chatView() {
   }).join('');
   const examples = ['-120晚餐', '+500 回收紙箱', '1105 14:00 03.西屯太平0.3 王小明 賴', '老婆上課 1109、10、11'];
   return `<div class="chat-wrap"><div class="chat">${banners.join('')}
+    <div class="chat-tools"><button type="button" data-chat-search>🔍 搜尋行程與收支</button>
+      ${hasMore ? '<button type="button" data-chat-more>載入更多</button>' : ''}</div>
     <div id="log">${log || `<div class="welcome"><div class="w-ico">💬</div><h3>打一句話就記好了</h3><p class="muted">支出、收入、工作、行程都打在下面，按 Enter 存檔。點一點試試看：</p>
       <div class="ex">${examples.map(x => `<button data-prefill="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`}</div>
     ${state.busy ? `<div class="msg bot"><div class="typing">${esc(state.busy)}</div></div>` : ''}</div>${chatPanel()}</div>`;
@@ -314,10 +324,10 @@ function settingsView() {
   <details class="set-grp"><summary><b>📒 記帳與客人</b><small>分類、客源、工作代號</small></summary>
   <section><h4>分類與關鍵字</h4><p class="muted">設定每個分類算公帳還是私帳（一鍵把以前的全部改過來），以及打字時用哪些字自動分類。目前 ${cats.length} 個分類。</p>
     <button class="primary" data-act="cat-editor">編輯分類</button></section>
-  <section><h4>客源項目</h4><p class="muted">客人怎麼找到你。可以新增（例：整理師配合）、刪除（例：回頭客）、直接改名。改名會連以前的行程一起改。</p>
-    <div id="lead-box"></div></section>
-  <section><h4>代號對照表</h4><p class="muted">一行一個：數字=意思（0 固定代表 3.5 噸車）</p>
-    <textarea id="code-text" rows="10">${esc(Object.entries(code).map(([k, v]) => `${k}=${v}`).join('\n'))}</textarea><button data-act="save-code">儲存</button></section>
+  <details class="set-sub"><summary><h4>客源項目</h4></summary><p class="muted">客人怎麼找到你。可以新增（例：整理師配合）、刪除（例：回頭客）、直接改名。改名會連以前的行程一起改。</p>
+    <div id="lead-box"></div></details>
+  <details class="set-sub"><summary><h4>代號對照表</h4></summary><p class="muted">一行一個：數字=意思（0 固定代表 3.5 噸車）</p>
+    <textarea id="code-text" rows="10">${esc(Object.entries(code).map(([k, v]) => `${k}=${v}`).join('\n'))}</textarea><button data-act="save-code">儲存</button></details>
   </details>
   <details class="set-grp"><summary><b>📅 行事曆</b><small>時間顯示、標籤顏色</small></summary>
   <section><h4>時間顯示</h4><p class="muted">行事曆的時間要用 24 小時制（15:30）還是 12 小時制（下午 3:30）。</p>
@@ -348,10 +358,12 @@ function settingsView() {
     <div class="row"><button class="primary" data-act="gmail">讀取 Gmail 信用卡帳單（最近 40 天）</button>
       <button data-act="gmail-reset">清除後全部重新抓（最近 90 天）</button>
       <button data-act="gmail-history">抓以前的帳單（90 天以前，全部）</button></div>
+    <details class="set-sub"><summary>進階</summary>
     <p class="muted">信用卡電子帳單 PDF 的密碼（多半是身分證字號），只存在你自己的資料裡：</p>
     ${ACTIVE_BANKS.map(b => `<label>${b}<input type="password" data-pw="${b}" value="${esc(st.pdfPasswords?.[b] || '')}" autocomplete="off"></label>`).join('')}
     <label>寄件者 Email（選填，讓搜尋更準）${accs.filter(a => a.kind === '信用卡' && ACTIVE_BANKS.includes(a.name)).map(a => `<input data-sender="${a.id}" placeholder="${a.name} 的寄件者，例如 service@xxx.com.tw" value="${esc(a.sender || '')}">`).join('')}</label>
     <button data-act="save-gmail">儲存密碼與寄件者</button>
+    </details>
   </section>
   </details>
   <details class="set-grp"><summary><b>👤 帳號</b><small>登入狀態、登出</small></summary>
@@ -426,6 +438,7 @@ function renderLeadBox() {
 // 一張卡片一個分類：名稱、公帳／私帳、關鍵字（點 ✕ 刪、打字按 Enter 加）
 const BIZ_MODES = [['公', '公帳'], ['day', '有工作那天算公'], ['私', '私帳']];
 let delArm = ''; // 按了垃圾桶、等確認的那個分類
+const catOpen = new Set(); // 點分類才展開關鍵字
 async function addCategory(kind) {
   const i = document.querySelector(`[data-cat-new="${kind}"]`), name = (i?.value || '').trim();
   if (!name) { toast('先打分類名稱'); i?.focus(); return false; }
@@ -445,8 +458,9 @@ function openCategoryEditor() {
           : `<button class="icon-btn" data-cat-arm="${c.id}" title="刪除分類">🗑</button>`}</div>
       ${delArm === c.id ? `<p class="warn sm-note">${(n => n ? `以前的 ${n} 筆會改到「${c.kind === 'income' ? '其他收入' : '其他支出'}」` : '這個分類沒有記過帳')(db.all('transactions').filter(t => t.category === c.name).length)}</p>` : ''}
       <div class="seg3">${modes.map(([m, t]) => `<button data-cat-biz="${c.id}|${m}" class="${mode === m ? 'on m-' + m : ''}">${t}</button>`).join('')}</div>
-      <div class="kws">${(c.keywords || []).map((k, i) => `<span class="kw">${esc(k)}<button data-kw-del="${c.id}|${i}">✕</button></span>`).join('')}
-        <input class="kw-add" data-kw-add="${c.id}" placeholder="＋ 加關鍵字，按 Enter"></div></div>`;
+      <button type="button" class="kw-toggle" data-cat-toggle="${c.id}">關鍵字 ${(c.keywords || []).length} 個 ${catOpen.has(c.id) ? '▲' : '▼'}</button>
+      ${catOpen.has(c.id) ? `<div class="kws">${(c.keywords || []).map((k, i) => `<span class="kw">${esc(k)}<button data-kw-del="${c.id}|${i}" aria-label="刪除關鍵字">✕</button></span>`).join('')}
+        <input class="kw-add" data-kw-add="${c.id}" placeholder="＋ 加關鍵字，按 Enter"></div>` : ''}</div>`;
   };
   const group = (title, list, kind) => `<h4>${title}</h4><div class="cat-list">${list.map(card).join('')}</div>
     <div class="add-row"><input data-cat-new="${kind}" placeholder="新${kind === 'income' ? '收入' : '支出'}分類的名稱，例如：淘寶">
@@ -464,11 +478,12 @@ function openCategoryEditor() {
   if (open) $('#modal-body').scrollTop = keep;
   const body = $('#modal-body');
   body.onclick = async e => {
-    const b = e.target.closest('[data-cat-biz],[data-cat-del],[data-cat-arm],[data-cat-keep],[data-kw-del],[data-cat-add],[data-rule-del],[data-back]');
+    const b = e.target.closest('[data-cat-biz],[data-cat-del],[data-cat-arm],[data-cat-keep],[data-kw-del],[data-cat-add],[data-rule-del],[data-back],[data-cat-toggle]');
     if (!b) return;
     const d = b.dataset;
     if (d.back !== undefined) { delArm = ''; return settingsView(); }
-    if (d.catArm) delArm = d.catArm;
+    if (d.catToggle) { if (catOpen.has(d.catToggle)) catOpen.delete(d.catToggle); else catOpen.add(d.catToggle); }
+    else if (d.catArm) delArm = d.catArm;
     else if (d.catKeep !== undefined) delArm = '';
     else if (d.catBiz) {
       const [id, mode] = d.catBiz.split('|'), c = db.get('categories', id);
@@ -481,6 +496,7 @@ function openCategoryEditor() {
       if (!await addCategory(d.catAdd)) return;
     } else if (d.catDel) {
       const c = db.get('categories', d.catDel), fallback = c.kind === 'income' ? '其他收入' : '其他支出';
+      if (!confirm(`確定刪除分類「${c.name}」？`)) { delArm = ''; openCategoryEditor(); return; }
       delArm = '';
       if (c.name === fallback) toast(`「${fallback}」不能刪`);
       else {
@@ -501,6 +517,7 @@ function openCategoryEditor() {
     if (!i) return;
     e.preventDefault();
     const kw = i.value.trim(), c = db.get('categories', i.dataset.kwAdd);
+    catOpen.add(c.id);
     if (kw && !(c.keywords || []).includes(kw)) await db.update('categories', c.id, { keywords: [...(c.keywords || []), kw] });
     openCategoryEditor();
     document.querySelector(`[data-kw-add="${c.id}"]`)?.focus();
@@ -526,16 +543,39 @@ function reviewImport(items, title, extra = {}) {
     x.dup = L.findDuplicate(x, skip); x.category = r?.category || x.category; x.biz = r?.biz || x.biz || L.bizFor(x, x.date) || '私';
   });
   const cats = L.categories().map(c => c.name);
-  openModal(`<h3>${esc(title)}</h3>
+  openModal(`<div class="imp-head"><h3>${esc(title)}</h3>
+      <div class="row"><button class="primary" data-act="imp-ok">確認匯入</button><button data-close>取消</button></div></div>
     ${errors.map(e => `<p class="warn">${esc(e.error)}</p>`).join('')}
     ${bills.length ? `<div class="item"><b>帳單應繳金額</b>${bills.map(b => `<div>${esc(b.bank)}：${money(b.amount)}${b.dueDate ? `（${md(b.dueDate)} 前繳）` : ''}</div>`).join('')}</div>` : ''}
     ${replaceIds.length ? `<p class="muted">有 ${replaceIds.length} 筆舊的刷卡通知、手動或雲端發票紀錄會換成這次的卡片明細，不會重複算。</p>` : ''}
     <p class="muted">共 ${list.length} 筆，${list.filter(x => x.dup).length} 筆疑似重複（已取消勾選）。看過、改好分類後按確認。</p>
     <div class="imp">${list.map((x, i) => `<div class="item ${x.dup ? 'dup' : ''}"><label class="check"><input type="checkbox" data-pick="${i}" ${x.dup ? '' : 'checked'}>
       ${md(x.date)} ${x.type === 'income' ? '退款 ' : ''}${money(x.amount)}｜${esc(x.account)}｜${esc(x.note)}</label>
-      <select data-cat="${i}">${cats.map(c => `<option ${c === x.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-      <select data-biz="${i}"><option ${x.biz === '私' ? 'selected' : ''}>私</option><option ${x.biz === '公' ? 'selected' : ''}>公</option></select></div>`).join('')}</div>
-    <div class="row"><button class="primary" data-act="imp-ok">確認匯入</button><button data-close>取消</button></div>`);
+      <input type="hidden" data-cat="${i}" value="${esc(x.category)}"><input type="hidden" data-biz="${i}" value="${esc(x.biz)}">
+      <button type="button" class="imp-cat" data-imp-pick="${i}">${esc(x.category)} ▾</button>
+      <div class="imp-cats hide" data-imp-cats="${i}">${cats.map(c => `<button type="button" class="cc ${c === x.category ? 'on' : ''}" data-imp-cat="${i}|${esc(c)}">${esc(c)}</button>`).join('')}</div>
+      <div class="seg-pick"><button type="button" class="sp-btn ${x.biz === '公' ? 'on' : ''}" data-imp-biz="${i}|公">公帳</button>
+        <button type="button" class="sp-btn ${x.biz !== '公' ? 'on' : ''}" data-imp-biz="${i}|私">私帳</button></div></div>`).join('')}</div>`);
+  const body = $('#modal-body');
+  body.onclick = e => {
+    const pick = e.target.closest('[data-imp-pick]');
+    if (pick) { body.querySelector(`[data-imp-cats="${pick.dataset.impPick}"]`)?.classList.toggle('hide'); return; }
+    const cat = e.target.closest('[data-imp-cat]');
+    if (cat) {
+      const [i, name] = cat.dataset.impCat.split('|');
+      body.querySelector(`[data-cat="${i}"]`).value = name;
+      body.querySelector(`[data-imp-pick="${i}"]`).textContent = name + ' ▾';
+      body.querySelectorAll(`[data-imp-cats="${i}"] .cc`).forEach(b => b.classList.toggle('on', b === cat));
+      body.querySelector(`[data-imp-cats="${i}"]`).classList.add('hide');
+      return;
+    }
+    const biz = e.target.closest('[data-imp-biz]');
+    if (biz) {
+      const [i, v] = biz.dataset.impBiz.split('|');
+      body.querySelector(`[data-biz="${i}"]`).value = v;
+      biz.parentElement.querySelectorAll('.sp-btn').forEach(b => b.classList.toggle('on', b === biz));
+    }
+  };
   $('#modal-body').querySelector('[data-act="imp-ok"]').onclick = async () => {
     const picked = list.filter((x, i) => document.querySelector(`[data-pick="${i}"]`).checked).map(x => {
       const i = list.indexOf(x);
@@ -708,7 +748,10 @@ function render() {
   $('#composer').classList.toggle('hide', state.tab !== 'chat');
   $('#shortcuts').innerHTML = recentTx().map(t => `<button data-sc="${t.id}">${esc(txLabel(t))}</button>`).join('');
   $('#net').textContent = navigator.onLine ? '' : '離線中';
-  if (state.tab === 'chat') { const log = $('#log'); if (log) log.scrollTop = log.scrollHeight; window.scrollTo(0, document.body.scrollHeight); }
+  if (state.tab === 'chat') {
+    if (state.chatKeep) { state.chatKeep = false; window.scrollTo(0, 0); }
+    else { const log = $('#log'); if (log) log.scrollTop = log.scrollHeight; window.scrollTo(0, document.body.scrollHeight); }
+  }
   else if (state.lastTab !== state.tab) window.scrollTo(0, 0);
   state.lastTab = state.tab;
 }
@@ -742,10 +785,12 @@ document.addEventListener('click', async e => {
     ht.classList.toggle('open'); return;
   }
   if (!ht) document.querySelectorAll('.has-tip.open').forEach(x => x.classList.remove('open'));
-  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-stab],[data-scat],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],#gear');
+  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-stab],[data-scat],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],[data-chat-search],[data-chat-more],#gear');
   if (!t) return;
   const d = t.dataset;
   if (t.id === 'gear') return settingsView();
+  if (d.chatSearch !== undefined) return CAL.openSearch();
+  if (d.chatMore !== undefined) { state.chatDays = (state.chatDays || 3) + 7; state.chatKeep = true; render(); return; }
   if (d.tab) { state.tab = d.tab; render(); if (d.tab === 'chat') $('#input').focus(); }
   else if (d.go) { state.tab = d.go; render(); }
   else if (d.edit) { const [col, id] = d.edit.split(':'); editRecord(col, id); }
