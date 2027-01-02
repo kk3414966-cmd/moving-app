@@ -19,7 +19,7 @@ const today = () => ymd(new Date());
 const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); return ymd(new Date(y, m - 1 + n, 1)).slice(0, 7); };
 
-const state = { tab: 'chat', calYm: today().slice(0, 7), calMode: 'month', selDay: today(), statsYm: today().slice(0, 7), statsCat: '', statsBiz: '公', statsAcc: '', pending: null, busy: '' };
+const state = { tab: 'chat', calYm: today().slice(0, 7), calMode: 'month', selDay: today(), statsYm: today().slice(0, 7), statsCat: '', statsBiz: '公', statsAcc: '', statsSub: 'flow', loanSort: 'rate', pending: null, busy: '' };
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -43,7 +43,7 @@ function recCard({ col, rec }) {
   const color = L.labelOf(L.txLabelId(rec)).color, sign = rec.type === 'income' ? '+' : rec.type === 'expense' ? '−' : '⇄';
   const acc = rec.type === 'transfer' ? '繳' + rec.to : rec.account || '現金';
   return `<div class="rec" data-edit="transactions:${rec.id}" style="--c:${color}">
-    <span class="ico">${rec.type === 'income' ? '💰' : rec.type === 'transfer' ? '💳' : '🧾'}</span>
+    <span class="ico">${rec.repayRole ? '🏦' : rec.type === 'income' ? '💰' : rec.type === 'transfer' ? '💳' : '🧾'}</span>
     <div class="rec-main"><b>${esc(rec.category)}${rec.note && rec.note !== rec.category ? `<em>${esc(rec.note)}</em>` : ''}</b>
       <small>${esc(acc)}・${rec.biz === '公' ? '公帳' : '私帳'}・${when}</small></div>
     <span class="rec-amt ${rec.type}">${sign}${money(rec.amount).replace('-', '')}</span></div>`;
@@ -151,7 +151,7 @@ function txTitle(t) {
 const txAcc = t => t.account || '現金';
 const txSum = list => list.reduce((a, t) => a + (+t.amount || 0), 0);
 function statsMonthTxs(ym) {
-  return db.all('transactions').filter(t => t.date.slice(0, 7) === ym && t.type !== 'transfer');
+  return db.all('transactions').filter(t => t.date.slice(0, 7) === ym && L.countsInStats(t));
 }
 function statsFiltered(ym) {
   const biz = state.statsBiz || '', acc = state.statsAcc || '';
@@ -220,9 +220,120 @@ function cardPeriodTxs(card, bills, ym) {
   return db.all('transactions').filter(t => t.account === card && t.type !== 'transfer' && (p ? t.date >= p.from && t.date <= p.to : t.date.slice(0, 7) === ym));
 }
 
+function statsSubBar() {
+  const sub = state.statsSub || 'flow';
+  const btn = (k, t) => `<button type="button" data-ssub="${k}" class="${sub === k ? 'on' : ''}">${t}</button>`;
+  return `<div class="stats-sub">${btn('flow', '收支統計')}${btn('loans', '借款')}${btn('fixed', '月初固定支出')}</div>`;
+}
+function loanRateText(loan) {
+  const r = L.ratePct(loan);
+  return r ? `${r}%` : '無息';
+}
+function loansView() {
+  const ym = state.statsYm;
+  const list = state.loanSort === 'rate' ? L.sortLoansByRate() : L.loansAll();
+  const total = list.reduce((s, ln) => s + L.loanRemaining(ln), 0);
+  const paid = L.monthPrincipal(ym);
+  const cards = list.map(ln => {
+    const rem = L.loanRemaining(ln), orig = +ln.original || 0, pct = orig ? Math.round((1 - rem / orig) * 100) : 0;
+    const payYm = L.payoffMonth(ln, ym);
+    const payTxt = payYm ? `${payYm.slice(0, 4)} 年 ${+payYm.slice(5)} 月` : (rem <= 0 ? '已還清' : '—');
+    return `<article class="loan-card" data-loan-edit="${ln.id}">
+      <div class="loan-top"><h3>${esc(ln.name)}</h3><span class="muted">${esc(ln.lenderKind || '銀行')}</span></div>
+      <div class="loan-grid"><span>原本借</span><b>${money(orig)}</b><span>利率</span><b>${loanRateText(ln)}</b>
+        <span>每月還款</span><b>每月 ${+ln.payDay || 1} 號・${money(ln.payment)}</b><span>還剩</span><b>${money(rem)}</b></div>
+      <div class="loan-bar"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></div>
+      <div class="loan-foot"><span>已還 ${pct}%</span><span>預計還清 ${payTxt}</span></div>
+    </article>`;
+  }).join('') || '<p class="muted">還沒有借款。真正的數字之後再新增，這裡不會先放假的帳。</p>';
+  return `<section class="loan-sum"><h3>目前總共還欠</h3>
+      <div class="kv"><span>${list.length} 筆借款合計</span><b>${money(total)}</b></div>
+      <div class="kv"><span>本月已還本金</span><b>${money(paid)}</b></div></section>
+    <div class="row"><button type="button" class="primary" data-loan-new>＋ 新增借款</button>
+      <button type="button" data-loan-sort="${state.loanSort === 'rate' ? 'keep' : 'rate'}">${state.loanSort === 'rate' ? '依利率高→低' : '依新增順序'}</button></div>
+    ${cards}`;
+}
+function openLoanForm(id) {
+  const ln = id ? db.get('loans', id) : { name: '', lenderKind: '銀行', original: '', remaining: '', rate: '', payDay: 5, payment: '', note: '' };
+  if (id && !ln) return;
+  openModal(`${modalHead(id ? '修改借款' : '新增借款')}
+    <form id="loanform" data-id="${id || ''}">
+      <label>名稱<input name="name" value="${esc(ln.name)}" placeholder="例：土地借款"></label>
+      <label>跟誰借<select name="lenderKind"><option ${ln.lenderKind !== '家人' ? 'selected' : ''}>銀行</option><option ${ln.lenderKind === '家人' ? 'selected' : ''}>家人</option></select></label>
+      <label>原本借多少<input name="original" type="number" inputmode="numeric" value="${esc(ln.original)}"></label>
+      <label>還剩多少（空白＝跟原本一樣）<input name="remaining" type="number" inputmode="numeric" value="${esc(ln.remaining)}"></label>
+      <label>年利率 %（無息填 0）<input name="rate" type="number" inputmode="decimal" step="0.01" value="${esc(ln.rate)}"></label>
+      <label>每月幾號還<input name="payDay" type="number" inputmode="numeric" min="1" max="28" value="${esc(ln.payDay || 5)}"></label>
+      <label>每次還多少<input name="payment" type="number" inputmode="numeric" value="${esc(ln.payment)}"></label>
+      <label>備註<textarea name="note" rows="2">${esc(ln.note || '')}</textarea></label>
+      <div class="row"><button class="primary" type="submit">儲存</button>${id ? '<button type="button" class="danger" data-loan-del>刪除</button>' : ''}<button type="button" data-close>取消</button></div>
+    </form>`);
+  const f = $('#loanform');
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    try { await L.saveLoan(Object.fromEntries(new FormData(f)), f.dataset.id); toast('已儲存借款'); closeModal(); render(); }
+    catch (err) { toast(err.message); }
+  };
+  f.querySelector('[data-loan-del]')?.addEventListener('click', async () => {
+    if (!confirm('確定刪除這筆借款？已記的還款帳不會一起刪。')) return;
+    await db.remove('loans', f.dataset.id); toast('已刪除'); closeModal(); render();
+  });
+}
+function fixedView() {
+  const ym = state.statsYm, items = L.monthFixedItems(ym);
+  const paid = items.filter(x => x.paid), unpaid = items.filter(x => !x.paid);
+  const paidSum = paid.reduce((s, x) => s + x.amount, 0), unpaidSum = unpaid.reduce((s, x) => s + x.amount, 0);
+  const real = [...new Set(items.filter(x => x.countsAsExpense).map(x => x.tag === '本金＋利息' ? '利息' : x.name))];
+  const rows = items.map(x => `<div class="fix-row ${x.paid ? 'paid' : 'unpaid'}">
+      <div class="fix-day"><b>${x.day}</b><small>號</small></div>
+      <div class="fix-main"><b>${esc(x.name)}</b> <span class="tag ${x.paid ? 'ok' : 'warn'}">${x.paid ? '已繳' : '未繳'}</span>
+        <small class="${x.countsAsExpense ? 'r' : 'muted'}">${esc(x.tag)}</small></div>
+      <b>${money(x.amount)}</b>
+      ${x.src === 'custom' ? `<button type="button" class="sm" data-fix-paid="${x.id}">${x.paid ? '改未繳' : '改已繳'}</button><button type="button" class="sm" data-fix-edit="${x.id}">改</button>` : ''}
+      ${x.src === 'loan' && !x.paid ? `<button type="button" class="sm" data-loan-repay="${x.id}">還款</button>` : ''}
+    </div>`).join('') || '<p class="muted">這個月還沒有固定要付的項目。借款會自動列進來，其他可以自己新增。</p>';
+  return `<section><h3>${ym.replace('-', ' 年 ')} 月初要付的錢</h3>${rows}</section>
+    <section><h3>這個月合計</h3>
+      <div class="kv"><span>已繳 ${paid.length} 筆</span><b class="g">${money(paidSum)}</b></div>
+      <div class="kv"><span>還沒繳 ${unpaid.length} 筆</span><b class="warn-t">${money(unpaidSum)}</b></div>
+      <div class="kv"><span>其中真正算花費的</span><b class="r">${real.join('＋') || '沒有'}</b></div>
+      <p class="muted">繳卡費和還本金只是把錢移去還，不算這個月的花費。</p></section>
+    <button type="button" class="primary wide" data-fix-new>＋ 新增固定支出</button>`;
+}
+function openFixedForm(id) {
+  const b = id ? db.get('fixedBills', id) : { name: '', amount: '', day: 1, countsAsExpense: true };
+  if (id && !b) return;
+  openModal(`${modalHead(id ? '修改固定支出' : '新增固定支出')}
+    <form id="fixform" data-id="${id || ''}">
+      <label>名稱<input name="name" value="${esc(b.name)}" placeholder="例：房租"></label>
+      <label>金額<input name="amount" type="number" inputmode="numeric" value="${esc(b.amount)}"></label>
+      <label>每月幾號<input name="day" type="number" min="1" max="28" value="${esc(b.day || 1)}"></label>
+      <label class="check"><input type="checkbox" name="countsAsExpense" ${b.countsAsExpense !== false ? 'checked' : ''}> 算這個月的花費</label>
+      <div class="row"><button class="primary" type="submit">儲存</button>${id ? '<button type="button" class="danger" data-fix-del>刪除</button>' : ''}<button type="button" data-close>取消</button></div>
+    </form>`);
+  const f = $('#fixform');
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const d = Object.fromEntries(new FormData(f));
+    d.countsAsExpense = !!f.countsAsExpense.checked;
+    d.paid = (id && db.get('fixedBills', id)?.paid) || {};
+    try { await L.saveFixedBill(d, f.dataset.id); toast('已儲存'); closeModal(); render(); }
+    catch (err) { toast(err.message); }
+  };
+  f.querySelector('[data-fix-del]')?.addEventListener('click', async () => {
+    if (!confirm('確定刪除這筆固定支出？')) return;
+    await db.remove('fixedBills', f.dataset.id); toast('已刪除'); closeModal(); render();
+  });
+}
+
 function statsView() {
   db.ensureMonths(state.statsYm, 6, 1); // 舊月份、近 6 個月趨勢、下個月繳款：沒讀過的才去讀
   const ym = state.statsYm, s = L.monthStats(ym), code = L.codes(), bills = L.cardBillsForView(ym);
+  const sub = state.statsSub || 'flow';
+  if (sub === 'loans' || sub === 'fixed') {
+    const head = `<div class="month-nav"><button data-stats="-1">‹</button><h2>${ym.replace('-', ' 年 ')} 月</h2><button data-stats="1">›</button></div>`;
+    return `${head}${statsSubBar()}${sub === 'loans' ? loansView() : fixedView()}`;
+  }
   const trend = [-5, -4, -3, -2, -1, 0].map(n => { const m = ymAdd(ym, n); return { m, s: L.monthStats(m) }; });
   const txs = statsMonthTxs(ym);
   const biz = state.statsBiz || '', acc = state.statsAcc || '';
@@ -248,7 +359,7 @@ function statsView() {
   const cardPeriod = cardOn && bills.period?.[acc];
   const head = `<div class="month-nav"><button data-stats="-1">‹</button><h2>${ym.replace('-', ' 年 ')} 月</h2><button data-stats="1">›</button></div>`;
 
-  return `${head}${statsFilterBar(ym)}
+  return `${head}${statsSubBar()}${statsFilterBar(ym)}
     ${cardOn ? `<section><h3>${esc(acc)} 下個月要繳</h3>
       <table class="formula">
         <tr><td>下個月要繳${bills.estimated[acc] ? ' <small class="muted">估算</small>' : ''}</td><td>${money(bills.bills[acc] || 0)}</td></tr>
@@ -767,7 +878,7 @@ document.addEventListener('click', async e => {
     ht.classList.toggle('open'); return;
   }
   if (!ht) document.querySelectorAll('.has-tip.open').forEach(x => x.classList.remove('open'));
-  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-scat],[data-sbiz],[data-sacc],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],#gear');
+  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-scat],[data-sbiz],[data-sacc],[data-ssub],[data-loan-new],[data-loan-edit],[data-loan-sort],[data-loan-repay],[data-fix-new],[data-fix-edit],[data-fix-paid],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],#gear');
   if (!t) return;
   const d = t.dataset;
   if (t.id === 'gear') return settingsView();
@@ -779,6 +890,14 @@ document.addEventListener('click', async e => {
   else if (d.sbiz !== undefined) { state.statsBiz = d.sbiz; state.statsCat = ''; render(); }
   else if (d.sacc !== undefined) { state.statsAcc = d.sacc; state.statsCat = ''; render(); }
   else if (d.scat !== undefined) { state.statsCat = state.statsCat === d.scat ? '' : d.scat; render(); }
+  else if (d.ssub) { state.statsSub = d.ssub; render(); }
+  else if (d.loanNew !== undefined) openLoanForm();
+  else if (d.loanEdit) openLoanForm(d.loanEdit);
+  else if (d.loanSort) { state.loanSort = d.loanSort === 'rate' ? 'rate' : ''; render(); }
+  else if (d.loanRepay) { const ln = db.get('loans', d.loanRepay); CAL.openForm(null, `${state.statsYm}-${String(ln?.payDay || 1).padStart(2, '0')}`); setTimeout(() => { const f = document.querySelector('#evform'); if (!f) return; f.querySelector('[name=kind][value=repay]')?.click(); f.querySelector(`[data-loan="${d.loanRepay}"]`)?.click(); }, 30); }
+  else if (d.fixNew !== undefined) openFixedForm();
+  else if (d.fixEdit) openFixedForm(d.fixEdit);
+  else if (d.fixPaid) { L.toggleFixedPaid(d.fixPaid, state.statsYm).then(() => render()); }
   else if (d.close !== undefined) closeModal();
   else if (d.day) CAL.openDay(d.day);
   else if (d.sc) { const tx = db.get('transactions', d.sc); if (tx) submitInput(txInput(tx)); }

@@ -50,6 +50,11 @@ export const DEFAULT_CATEGORIES = [
   { name: '醫療', kind: 'expense', work: false, keywords: ['醫', '藥', '掛號', '牙'] },
   { name: '孝親', kind: 'expense', work: false, keywords: ['孝親', '爸', '媽', '紅包'] },
   { name: '其他支出', kind: 'expense', work: false, keywords: [] },
+  // 借款與轉帳：利息才算花費；還本金、繳卡費、借款入帳只是錢搬來搬去
+  { name: '利息', kind: 'expense', work: false, keywords: ['利息'], counts: true, bucket: 'loan' },
+  { name: '還本金', kind: 'expense', work: false, keywords: ['還本金'], counts: false, bucket: 'loan' },
+  { name: '轉帳－繳卡費', kind: 'expense', work: false, keywords: [], counts: false, bucket: 'loan' },
+  { name: '借款入帳', kind: 'income', work: false, keywords: ['借款入帳'], counts: false, bucket: 'loan' },
 ];
 
 const pad = n => String(n).padStart(2, '0');

@@ -51,7 +51,7 @@ const coversItem = (it, d) => it.kind === 'tx' ? it.rec.date === d : L.covers(it
 function daySums(from, to) {
   const m = {};
   for (const t of db.all('transactions')) {
-    if (t.date < from || t.date > to || (t.type !== 'income' && t.type !== 'expense')) continue;
+    if (t.date < from || t.date > to || !L.countsInStats(t)) continue;
     const o = m[t.date] ||= { inc: 0, exp: 0 };
     if (t.type === 'income') o.inc += +t.amount || 0; else o.exp += +t.amount || 0;
   }
@@ -183,7 +183,7 @@ export function openDay(date, keepPick) {
   C.state.selDay = date;
   const evs = db.all('events').filter(e => L.covers(e, date)).map(evItem).sort((a, b) => (b.bar - a.bar) || (a.rec.time || '').localeCompare(b.rec.time || ''));
   const txs = L.txsOn(date), tot = l => l.reduce((a, t) => a + (+t.amount || 0), 0);
-  const inc = txs.filter(t => t.type === 'income'), exp = txs.filter(t => t.type === 'expense'), trf = txs.filter(t => t.type === 'transfer');
+  const inc = txs.filter(t => t.type === 'income'), exp = txs.filter(t => t.type === 'expense' && L.countsAsExpense(t)), trf = txs.filter(t => t.type === 'transfer' || t.category === '還本金' || t.category === '轉帳－繳卡費' || t.repayRole === 'principal');
   const info = L.dayInfo(date);
   const sec = (title, list, right) => list.length ? `<h4 class="day-sec">${title}${right}</h4>${list.map(txRow).join('')}` : '';
   C.openModal(`<div class="sheet-head"><h3>${fmtDay(date)}</h3><button data-close>✕</button></div>
@@ -204,10 +204,12 @@ export function openDay(date, keepPick) {
 // ---- 分類按鈕：分「工作」「個人」兩組，常用的在前面 ----
 function catGrid(kind, cur, attr, extra = '') {
   const g = L.categoryGroups(kind);
-  if (cur && ![...g.work, ...g.personal].some(c => c.name === cur)) g.personal.unshift({ name: cur });
+  const loan = g.loan || [];
+  if (cur && ![...g.work, ...g.personal, ...loan].some(c => c.name === cur)) g.personal.unshift({ name: cur });
   const chips = l => l.map(c => `<button type="button" class="cc ${c.name === cur ? 'on' : ''}" ${attr(c.name)}>${esc(c.name)}</button>`).join('');
   return `<div class="cat-grid"><small>工作</small><div class="chips">${chips(g.work)}</div>
-    <small>個人</small><div class="chips">${chips(g.personal)}${extra}</div></div>`;
+    <small>個人</small><div class="chips">${chips(g.personal)}${extra}</div>
+    ${loan.length ? `<small>借款與轉帳 <em class="new-tag">新加的</em></small><div class="chips">${chips(loan)}</div>` : ''}</div>`;
 }
 
 // ---- 一次改好幾筆收支 ----
@@ -284,14 +286,16 @@ const headAmt = s => { const m = String(s || '').match(AMT_HEAD); return m && m[
 
 // ================= 新增／修改畫面（行程、支出、收入、繳卡費都用這一個）=================
 // 最上面四顆按鈕切換；行程才有的（全天、結束、重複、客源、標籤）和記帳才有的（金額、分類、付款、公私）照選的顯示
-const KINDS = [['event', '行程'], ['expense', '支出'], ['income', '收入'], ['transfer', '繳卡費']];
+const KINDS = [['event', '行程'], ['expense', '支出'], ['income', '收入'], ['transfer', '繳卡費'], ['repay', '還款']];
 export function openForm(id, date, copyFrom, txId) {
   const tx0 = txId ? db.get('transactions', txId) : null;
   if (txId && !tx0) return;
   const src = id ? db.get('events', id) : copyFrom ? (o => ({ ...o, done: false, amount: 0, title: stripAmt(o.title) }))(db.get('events', copyFrom)) : null; // 複製：不帶金額，才不會多記一次收入
-  const e = src || (tx0 ? { title: tx0.note || tx0.category || '', date: tx0.date, time: tx0.time || '', note: tx0.memo || '' }
+  const e = src || (tx0 ? { title: tx0.memo || tx0.note || tx0.category || '', date: tx0.date, time: tx0.time || '', note: tx0.memo || '' }
     : { title: '', date: date || C.state.selDay || today(), allDay: false, time: '', endTime: '', label: L.autoLabels().note, repeat: '', note: '' });
-  const kind0 = tx0 ? tx0.type : 'event';
+  const repayTxs = tx0?.repayId ? db.all('transactions').filter(t => t.repayId === tx0.repayId) : [];
+  const repayAmt = repayTxs.length ? repayTxs.reduce((s, t) => s + (+t.amount || 0), 0) : 0;
+  const kind0 = tx0?.repayId || tx0?.loanId ? 'repay' : tx0 ? tx0.type : 'event';
   const curLabel = +L.eventLabel(e);
   const allDay = !tx0 && (e.allDay || !e.time);
   const startT = e.time || defaultStart(e.date);
@@ -309,8 +313,12 @@ export function openForm(id, date, copyFrom, txId) {
   C.openModal(`<form id="evform" data-id="${id || ''}" data-tx="${txId || ''}">
     <div class="sheet-head"><button type="button" data-close>取消</button><b>${editing ? '修改' : '新增'}</b><button type="submit" class="primary">保存</button></div>
     <div class="seg-pick ${id ? 'hide' : ''}">${KINDS.map(([v, t]) => `<label class="sp sp-${v}"><input type="radio" name="kind" value="${v}" ${kind0 === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
-    <label class="amt-big mo"><span>$</span><input name="amount" type="number" inputmode="numeric" value="${tx0 ? esc(tx0.amount) : ''}" placeholder="0"></label>
+    <label class="amt-big mo"><span>$</span><input name="amount" type="number" inputmode="numeric" value="${tx0 ? esc(repayAmt || tx0.amount) : ''}" placeholder="0"></label>
     <textarea name="title" class="f-title" rows="1" enterkeyhint="enter" autocomplete="off">${esc(e.title)}</textarea>
+    <div class="f-row col rp hide"><span>還哪一筆借款</span>
+      <div class="chips" id="loan-pick">${L.sortLoansByRate().map(ln => `<button type="button" class="cc ${ln.id === (tx0?.loanId || '') ? 'on' : ''}" data-loan="${ln.id}">${esc(ln.name)}</button>`).join('') || '<p class="muted">還沒有借款，先到統計 → 借款新增。</p>'}</div>
+      <input type="hidden" name="loanId" value="${esc(tx0?.loanId || '')}"></div>
+    <div class="rp-split hide" id="rp-split"></div>
     <div class="f-row ev amt-ev"><span>實收金額</span><div><b>$</b><input name="evAmt" type="number" inputmode="numeric" min="0" placeholder="做完再填" value="${src ? (src.done && +src.amount) || headAmt(src.title) || '' : ''}"></div></div>
     ${job ? `<button type="button" class="link-card mo" data-ev="${job.id}">🚚 這筆是工作「${esc(evTitle(job))}」的收入 › 打開行程</button>` : ''}
     <div class="f-row ev"><span>全天</span><label class="switch"><input type="checkbox" name="allDay" ${allDay ? 'checked' : ''}><i></i></label></div>
@@ -366,12 +374,28 @@ export function openForm(id, date, copyFrom, txId) {
     const k = kind(), isEv = k === 'event';
     f.querySelectorAll('.ev').forEach(x => x.classList.toggle('hide', !isEv));
     f.querySelectorAll('.mo').forEach(x => x.classList.toggle('hide', isEv));
-    f.querySelectorAll('.ei').forEach(x => x.classList.toggle('hide', isEv || k === 'transfer'));
+    f.querySelectorAll('.ei').forEach(x => x.classList.toggle('hide', isEv || k === 'transfer' || k === 'repay'));
+    f.querySelectorAll('.rp').forEach(x => x.classList.toggle('hide', k !== 'repay'));
+    f.querySelector('#rp-split')?.classList.toggle('hide', k !== 'repay');
     f.querySelectorAll('.tm').forEach(t => t.classList.toggle('hide', isEv && f.allDay.checked));
-    if (isEv || k === 'transfer') f.querySelector('#newcat').classList.add('hide');
+    if (isEv || k === 'transfer' || k === 'repay') f.querySelector('#newcat').classList.add('hide');
     f.querySelector('#start-l').textContent = isEv ? '開始' : '日期';
-    f.querySelector('#acc-l').textContent = k === 'transfer' ? '繳哪張卡' : '付款';
-    f.title.placeholder = isEv ? '行程標題（必填）' : k === 'transfer' ? '例：繳台新' : '買了什麼（例：零食、加油）';
+    f.querySelector('#acc-l').textContent = k === 'transfer' ? '繳哪張卡' : k === 'repay' ? '從哪裡付' : '付款';
+    f.title.placeholder = isEv ? '行程標題（必填）' : k === 'transfer' ? '例：繳台新' : k === 'repay' ? '例：土地借款 1 月還款' : '買了什麼（例：零食、加油）';
+    if (k === 'repay') fillSplit();
+  };
+  const fillSplit = () => {
+    const box = f.querySelector('#rp-split'); if (!box) return;
+    const loan = db.get('loans', f.loanId.value);
+    const amt = +f.amount.value || 0;
+    if (!loan) { box.innerHTML = '<p class="muted">先選一筆借款，會自動拆利息和本金。</p>'; return; }
+    let rem = L.loanRemaining(loan);
+    if (tx0?.repayId) rem += repayTxs.filter(t => t.repayRole === 'principal').reduce((s, t) => s + (+t.amount || 0), 0);
+    const { interest, principal } = L.splitRepayment(rem, loan.rate, amt);
+    const pct = L.ratePct(loan);
+    box.innerHTML = `<div class="rp-row"><span>利息 ${pct ? `還剩 ${money(rem)} × ${pct}% ÷ 12` : '無息'}</span><b class="r">${money(interest)}</b></div>
+      <div class="rp-row"><span>本金 ${money(amt)} − ${money(interest)}</span><b>${money(principal)}</b></div>
+      <p class="rp-note">利息 ${money(interest)} 會記成支出「利息」，算進這個月真正花掉的錢。<br>本金 ${money(principal)} 只會讓「${esc(loan.name)}」的還剩從 ${money(rem)} 變成 ${money(Math.max(0, rem - principal))}，不算花費。</p>`;
   };
   f.querySelectorAll('.tp').forEach(drawTp);
   sync();
@@ -413,6 +437,16 @@ export function openForm(id, date, copyFrom, txId) {
     const b = ev.target.closest('[data-cat]'); if (!b) return;
     catTouched = true; pickCat(b.dataset.cat);
   });
+  f.querySelector('#loan-pick')?.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-loan]'); if (!b) return;
+    f.loanId.value = b.dataset.loan;
+    f.querySelectorAll('#loan-pick .cc').forEach(x => x.classList.toggle('on', x === b));
+    const loan = db.get('loans', b.dataset.loan);
+    if (loan && !f.title.value.trim()) f.title.value = `${loan.name} ${+String(f.date.value).slice(5, 7)} 月還款`;
+    if (loan && !+f.amount.value && loan.payment) f.amount.value = loan.payment;
+    fillSplit();
+  });
+  f.amount.addEventListener('input', () => { if (kind() === 'repay') fillSplit(); });
   f.addEventListener('change', ev => {
     const n = ev.target.name;
     if (n === 'kind') {
@@ -433,7 +467,7 @@ export function openForm(id, date, copyFrom, txId) {
   });
   f.querySelector('[data-tx-del]')?.addEventListener('click', async () => {
     if (!confirm('確定要刪除這筆嗎？')) return;
-    await db.remove('transactions', txId);
+    await L.removeTransaction(txId);
     C.toast('已刪除'); C.closeModal(); C.render();
   });
   if (!editing) setTimeout(() => f.title.focus(), 50);
@@ -441,6 +475,13 @@ export function openForm(id, date, copyFrom, txId) {
     ev.preventDefault();
     const d = Object.fromEntries(new FormData(f));
     if (d.kind === 'event') return saveEvent(d);
+    if (d.kind === 'repay') {
+      try {
+        const r = await L.saveRepayment({ loanId: d.loanId, amount: d.amount, date: d.date, time: timeTouched ? d.time : (tx0?.time || ''), account: d.account, note: d.title, repayId: tx0?.repayId });
+        C.toast(`已還款：利息 ${moneyTxt(r.interest)}、本金 ${moneyTxt(r.principal)}`); C.state.selDay = d.date; C.closeModal(); C.render();
+      } catch (err) { C.toast(err.message); }
+      return;
+    }
     // ---- 記帳（支出、收入、繳卡費）----
     const amount = +d.amount || 0;
     if (!amount) return C.toast('請輸入金額');
@@ -449,7 +490,7 @@ export function openForm(id, date, copyFrom, txId) {
     if (d.kind === 'transfer') Object.assign(tx, { to: d.account, from: '銀行戶頭', category: '繳卡費', account: '', biz: '' });
     else {
       // 公私：畫面上選的（選分類時已經照分類自動帶好，自己按過就用自己按的）
-      Object.assign(tx, { category: d.category, account: d.account, biz: d.biz });
+      Object.assign(tx, { category: d.category, account: d.account, biz: d.biz, counts: L.catOf(d.category)?.counts === false ? false : true });
       if (changed() && d.kind === tx0.type && d.syncKey?.trim()) {
         const key = d.syncKey.trim();
         if (d.syncAll) {

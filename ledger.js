@@ -15,10 +15,15 @@ export const ACCOUNTS = [
 export async function seed() {
   if (!db.all('accounts').length) await db.addMany('accounts', ACCOUNTS);
   if (!db.all('categories').length) await db.addMany('categories', DEFAULT_CATEGORIES.map((c, i) => ({ ...c, id: 'cat' + i, order: i })));
-  else for (const d of DEFAULT_CATEGORIES) { // 新版加的關鍵字補進去（使用者自己加的不動）
+  else for (const d of DEFAULT_CATEGORIES) { // 新版加的關鍵字補進去（使用者自己加的不動）；還沒有的新分類才新增
     const c = db.all('categories').find(x => x.name === d.name);
+    if (!c) { await db.add('categories', { ...d, id: 'cat-' + d.name, order: db.all('categories').length }); continue; }
     const add = c ? d.keywords.filter(k => !(c.keywords || []).includes(k)) : [];
-    if (add.length) await db.update('categories', c.id, { keywords: [...(c.keywords || []), ...add] });
+    const patch = {};
+    if (add.length) patch.keywords = [...(c.keywords || []), ...add];
+    if (d.counts === false && c.counts !== false) patch.counts = false;
+    if (d.bucket && c.bucket !== d.bucket) patch.bucket = d.bucket;
+    if (Object.keys(patch).length) await db.update('categories', c.id, patch);
   }
   if (!db.all('shortcuts').length) await db.addMany('shortcuts', [
     { id: 'sc1', label: '加油 $500', input: '-500加油', order: 1 },
@@ -32,6 +37,19 @@ export const codes = () => db.settings().codes || DEFAULT_CODES;
 export const categories = () => db.all('categories').sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 export const catOf = name => categories().find(c => c.name === name);
 export const isCard = name => BANKS.includes(name);
+export const LOAN_CATS = ['利息', '還本金', '轉帳－繳卡費', '借款入帳'];
+const NO_COUNT_CATS = ['還本金', '轉帳－繳卡費', '借款入帳', '繳卡費'];
+// 這筆算不算這個月的收入／花費：轉帳不算；分類標了 counts:false 也不算
+export function countsInStats(t) {
+  if (!t || t.type === 'transfer') return false;
+  if (t.counts === false) return false;
+  const c = catOf(t.category);
+  if (c && c.counts === false) return false;
+  if (NO_COUNT_CATS.includes(t.category)) return false;
+  return t.type === 'income' || t.type === 'expense';
+}
+export const countsAsIncome = t => t?.type === 'income' && countsInStats(t);
+export const countsAsExpense = t => t?.type === 'expense' && countsInStats(t);
 
 // 標籤（照使用者 TimeTree 的設定）
 export const DEFAULT_LABELS = [
@@ -152,7 +170,8 @@ export function categoryGroups(kind) {
   const list = categories().filter(c => (c.kind || 'expense') === k)
     .sort((a, b) => (used[b.name] || 0) - (used[a.name] || 0) || (a.order ?? 0) - (b.order ?? 0));
   const isWork = c => k === 'income' ? !!c.work : bizModeOf(c) !== '私';
-  return { work: list.filter(isWork), personal: list.filter(c => !isWork(c)) };
+  const loan = categories().filter(c => c.bucket === 'loan' || LOAN_CATS.includes(c.name));
+  return { work: list.filter(c => !loan.includes(c) && isWork(c)), personal: list.filter(c => !loan.includes(c) && !isWork(c)), loan };
 }
 
 // 不是代號寫法的行程（例如「紙箱20 英湖」）：名稱一模一樣、還沒記金額的，就是同一筆
@@ -252,15 +271,15 @@ export const monthOf = d => d.slice(0, 7);
 
 export function dayInfo(date) {
   const txs = txsOn(date);
-  const workIncome = sum(txs.filter(t => t.type === 'income' && t.biz === '公'));
-  const workCost = sum(txs.filter(t => t.type === 'expense' && t.biz === '公'));
+  const workIncome = sum(txs.filter(t => countsAsIncome(t) && t.biz === '公'));
+  const workCost = sum(txs.filter(t => countsAsExpense(t) && t.biz === '公'));
   return { events: eventsOn(date), txs, workIncome, workCost, net: workIncome - workCost };
 }
 
 export function monthStats(ym) {
   const txs = db.all('transactions').filter(t => monthOf(t.date) === ym);
   const jobs = db.all('events').filter(e => e.type === 'job' && monthOf(e.date) === ym);
-  const inc = txs.filter(t => t.type === 'income'), exp = txs.filter(t => t.type === 'expense');
+  const inc = txs.filter(countsAsIncome), exp = txs.filter(countsAsExpense);
   const workInc = inc.filter(t => t.biz === '公'), workExp = exp.filter(t => t.biz === '公'), persExp = exp.filter(t => t.biz !== '公');
   const groupBy = (list, key) => list.reduce((m, x) => (m[key(x)] = (m[key(x)] || 0) + (+x.amount || 0), m), {});
 
@@ -414,3 +433,155 @@ export const LEAD_ALIAS = { '朋': '朋友介紹', '介': '朋友介紹', '友':
 export const leadFromTitle = t => { const w = String(t || '').trim().split(/\s+/); const last = w[w.length - 1] || ''; const k = last.includes('.') ? last.slice(last.lastIndexOf('.') + 1) : (w.length > 1 ? last : ''); const m = db.settings().leadMap || DEFAULT_LEAD_MAP; return (k && (m[k] || leads().find(x => x.replace(/\s+/g, '') === k) || leads().find(x => x === LEAD_ALIAS[k]) || '')) || ''; };
 export const leads = () => db.settings().leads || DEFAULT_LEADS;
 export const leadOptions = cur => { const ls = leads(); const all = cur && !ls.includes(cur) ? [...ls, cur] : ls; return `<option value="">（未填）</option>${all.map(x => `<option ${x === cur ? 'selected' : ''}>${x.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</option>`).join('')}`; };
+
+// ---- 借款 ----
+// 利率存「百分之幾」：2.5 代表 2.5%。0 或空白＝無息。
+export const ratePct = loan => Math.max(0, +loan?.rate || 0);
+export const loanRemaining = loan => Math.max(0, Math.round(loan?.remaining != null && loan.remaining !== '' ? +loan.remaining : +loan?.original || 0));
+export const loansAll = () => db.all('loans');
+// 老闆要先還高利率：利率高的排前面，利率一樣再看還剩多少
+export const sortLoansByRate = (list = loansAll()) => list.slice().sort((a, b) => ratePct(b) - ratePct(a) || loanRemaining(b) - loanRemaining(a) || String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant'));
+
+// 利息＝還剩 × 年利率 ÷ 12；剩下是本金。無息全部算本金。利息不會超過這次還的金額。
+export function splitRepayment(remaining, rate, amount) {
+  const amt = Math.max(0, Math.round(+amount || 0));
+  const rem = Math.max(0, +remaining || 0);
+  const pct = Math.max(0, +rate || 0);
+  if (!amt) return { interest: 0, principal: 0 };
+  if (!pct) return { interest: 0, principal: amt };
+  const interest = Math.min(amt, Math.round(rem * (pct / 100) / 12));
+  return { interest, principal: amt - interest };
+}
+
+export function payoffMonths(loan) {
+  const rem = loanRemaining(loan), pay = Math.max(0, +loan?.payment || 0);
+  if (rem <= 0) return 0;
+  if (!pay) return Infinity;
+  const pct = ratePct(loan);
+  if (!pct) return Math.ceil(rem / pay);
+  const r = (pct / 100) / 12;
+  if (pay <= rem * r) return Infinity;
+  return Math.ceil(-Math.log(1 - r * rem / pay) / Math.log(1 + r));
+}
+export function payoffMonth(loan, fromYm) {
+  const n = payoffMonths(loan);
+  if (!n) return '';
+  if (!isFinite(n) || n > 600) return '';
+  const start = loanPaidInMonth(loan, fromYm) ? ymStep(fromYm, 1) : fromYm;
+  return ymStep(start, n - 1);
+}
+export const repayTxs = loanId => db.all('transactions').filter(t => t.loanId === loanId && t.repayRole);
+export const loanPaidInMonth = (loan, ym) => repayTxs(loan.id).some(t => monthOf(t.date) === ym);
+export const monthPrincipal = ym => sum(db.all('transactions').filter(t => t.repayRole === 'principal' && monthOf(t.date) === ym));
+export const monthInterest = ym => sum(db.all('transactions').filter(t => (t.repayRole === 'interest' || t.category === '利息') && monthOf(t.date) === ym && countsAsExpense(t)));
+
+export async function saveLoan(data, id) {
+  const rec = {
+    name: String(data.name || '').trim(),
+    lenderKind: data.lenderKind === '家人' ? '家人' : '銀行',
+    original: Math.max(0, Math.round(+data.original || 0)),
+    remaining: Math.max(0, Math.round(data.remaining != null && data.remaining !== '' ? +data.remaining : +data.original || 0)),
+    rate: Math.max(0, +data.rate || 0),
+    payDay: Math.min(28, Math.max(1, Math.round(+data.payDay || 1))),
+    payment: Math.max(0, Math.round(+data.payment || 0)),
+    note: String(data.note || '').trim(),
+  };
+  if (!rec.name) throw new Error('請填借款名稱');
+  if (!rec.original) throw new Error('請填原本借多少');
+  return id ? db.update('loans', id, rec) : db.add('loans', rec);
+}
+
+async function restoreRepay(tx) {
+  if (!tx?.loanId || tx.repayRole !== 'principal') return;
+  const loan = db.get('loans', tx.loanId); if (!loan) return;
+  await db.update('loans', loan.id, { remaining: loanRemaining(loan) + Math.round(+tx.amount || 0) });
+}
+
+// 刪一筆還款相關的帳：利息＋本金一起拿掉，本金加回還剩
+export async function removeTransaction(id) {
+  const t = db.get('transactions', id); if (!t) return;
+  const group = t.repayId ? db.all('transactions').filter(x => x.repayId === t.repayId) : [t];
+  for (const x of group) {
+    await restoreRepay(x);
+    await db.remove('transactions', x.id);
+  }
+}
+
+export async function saveRepayment({ loanId, amount, date, time, account, note, repayId }) {
+  const loan = db.get('loans', loanId);
+  if (!loan) throw new Error('請選一筆借款');
+  const amt = Math.round(+amount || 0);
+  if (!(amt > 0)) throw new Error('請輸入金額');
+  let remaining = loanRemaining(loan);
+  const old = repayId ? db.all('transactions').filter(t => t.repayId === repayId) : [];
+  for (const t of old) if (t.repayRole === 'principal') remaining += Math.round(+t.amount || 0);
+  const split = splitRepayment(remaining, loan.rate, amt);
+  const rid = repayId || ('rp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+  const acc = account || db.settings().defaultAccount || '現金';
+  const title = (note || '').trim() || `${loan.name} ${+String(date).slice(5, 7)} 月還款`;
+  const base = { date, time: time || '', account: acc, loanId, repayId: rid, source: '手動', biz: '私' };
+  for (const t of old) await db.remove('transactions', t.id);
+  if (split.interest) await db.add('transactions', { ...base, type: 'expense', amount: split.interest, category: '利息', counts: true, repayRole: 'interest', note: `${loan.name} 利息`, memo: title });
+  if (split.principal) await db.add('transactions', { ...base, type: 'expense', amount: split.principal, category: '還本金', counts: false, repayRole: 'principal', note: `${loan.name} 還本金`, memo: title });
+  await db.update('loans', loan.id, { remaining: Math.max(0, remaining - split.principal) });
+  return { ...split, repayId: rid, remaining: Math.max(0, remaining - split.principal) };
+}
+
+// ---- 月初固定支出 ----
+export const fixedBillsAll = () => db.all('fixedBills').slice().sort((a, b) => (+a.day || 1) - (+b.day || 1) || String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hant'));
+export async function saveFixedBill(data, id) {
+  const rec = {
+    name: String(data.name || '').trim(),
+    amount: Math.max(0, Math.round(+data.amount || 0)),
+    day: Math.min(28, Math.max(1, Math.round(+data.day || 1))),
+    countsAsExpense: data.countsAsExpense !== false && data.countsAsExpense !== 'false',
+    kind: data.kind || 'custom',
+    paid: data.paid || {},
+  };
+  if (!rec.name) throw new Error('請填名稱');
+  return id ? db.update('fixedBills', id, rec) : db.add('fixedBills', rec);
+}
+export async function toggleFixedPaid(id, ym) {
+  const b = db.get('fixedBills', id); if (!b) return;
+  const paid = { ...(b.paid || {}) };
+  paid[ym] = !paid[ym];
+  await db.update('fixedBills', id, { paid });
+}
+
+// 這個月要付的固定項目：自己加的、每筆借款、這個月要繳的卡費
+export function monthFixedItems(ym) {
+  const items = [];
+  for (const b of fixedBillsAll()) {
+    items.push({
+      id: b.id, src: 'custom', name: b.name, amount: +b.amount || 0, day: +b.day || 1,
+      countsAsExpense: b.countsAsExpense !== false, paid: !!b.paid?.[ym],
+      tag: b.countsAsExpense !== false ? '支出' : '轉帳（不算支出）',
+    });
+  }
+  for (const loan of sortLoansByRate()) {
+    const paid = loanPaidInMonth(loan, ym);
+    const split = splitRepayment(loanRemaining(loan) + (paid ? monthPrincipalOf(loan, ym) : 0), loan.rate, loan.payment);
+    items.push({
+      id: loan.id, src: 'loan', name: loan.name, amount: +loan.payment || 0, day: +loan.payDay || 1,
+      countsAsExpense: split.interest > 0, paid,
+      tag: ratePct(loan) ? '本金＋利息' : '全部本金',
+    });
+  }
+  const bills = cardBills(ym);
+  if (bills.total > 0) {
+    const paidAmt = sum(Object.values(bills.paidBy || {}), x => x);
+    const due = Object.values(bills.dueDate || {}).filter(Boolean).sort()[0];
+    items.push({
+      id: 'cards', src: 'card', name: '卡費', amount: bills.total, day: due ? +due.slice(8) : 1,
+      countsAsExpense: false, paid: paidAmt >= bills.total && bills.total > 0,
+      tag: '轉帳（不算支出）',
+    });
+  }
+  return items.sort((a, b) => a.day - b.day || String(a.name).localeCompare(String(b.name), 'zh-Hant'));
+}
+const monthPrincipalOf = (loan, ym) => sum(repayTxs(loan.id).filter(t => t.repayRole === 'principal' && monthOf(t.date) === ym));
+
+export function unpaidBills(ym, todayStr = ymd(new Date())) {
+  const day = +String(todayStr).slice(8);
+  return monthFixedItems(ym).filter(x => !x.paid).map(x => ({ ...x, overdue: ym < todayStr.slice(0, 7) || (ym === todayStr.slice(0, 7) && day > x.day) }));
+}
