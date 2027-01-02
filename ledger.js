@@ -585,3 +585,49 @@ export function unpaidBills(ym, todayStr = ymd(new Date())) {
   const day = +String(todayStr).slice(8);
   return monthFixedItems(ym).filter(x => !x.paid).map(x => ({ ...x, overdue: ym < todayStr.slice(0, 7) || (ym === todayStr.slice(0, 7) && day > x.day) }));
 }
+
+// 營業額目標預設：去年同月 × 1.05，和近 3 個月平均，取比較大的
+export function defaultRevenueGoal(ym, incomeOf) {
+  const lastYear = (+incomeOf(ymStep(ym, -12)) || 0) * 1.05;
+  const last3 = [1, 2, 3].map(n => +incomeOf(ymStep(ym, -n)) || 0);
+  const avg = (last3[0] + last3[1] + last3[2]) / 3;
+  return Math.round(Math.max(lastYear, avg));
+}
+export function monthGoals(ym) {
+  const g = db.settings().goals || {};
+  const incomeOf = m => monthStats(m).workIncome;
+  const autoGoal = defaultRevenueGoal(ym, incomeOf);
+  const revenueGoal = g.revenue?.[ym] != null && g.revenue[ym] !== '' ? Math.round(+g.revenue[ym] || 0) : autoGoal;
+  const s = monthStats(ym);
+  const jobs = s.jobs, earned = s.workIncome;
+  const remain = Math.max(0, revenueGoal - earned);
+  const doneJobs = db.all('events').filter(e => e.type === 'job' && e.done && monthOf(e.date) === ym);
+  const avgJob = doneJobs.length ? earned / doneJobs.length : (() => {
+    const prev = [1, 2, 3].map(n => {
+      const m = ymStep(ym, -n), st = monthStats(m);
+      return st.jobsDone ? st.workIncome / st.jobsDone : 0;
+    }).filter(Boolean);
+    return prev.length ? prev.reduce((a, b) => a + b, 0) / prev.length : 0;
+  })();
+  const moreJobs = avgJob > 0 ? Math.ceil(remain / avgJob) : 0;
+  const emergencyTarget = g.emergencyTarget != null && g.emergencyTarget !== '' ? Math.round(+g.emergencyTarget || 0) : 300000;
+  const emergencyCurrent = Math.max(0, Math.round(+g.emergencyCurrent || 0));
+  const emergencyPct = emergencyTarget ? Math.min(100, Math.round(emergencyCurrent / emergencyTarget * 100)) : 0;
+  const repay = monthPrincipal(ym) + monthInterest(ym);
+  const investable = s.totalIncome - s.totalExpense - monthPrincipal(ym);
+  const saveRate = s.totalIncome ? investable / s.totalIncome : 0;
+  return {
+    ym, autoGoal, revenueGoal, jobs, earned, remain, moreJobs, avgJob,
+    emergencyTarget, emergencyCurrent, emergencyPct, emergencyLeft: Math.max(0, emergencyTarget - emergencyCurrent),
+    income: s.totalIncome, expense: s.totalExpense, repay, principal: monthPrincipal(ym), investable, saveRate,
+    unpaid: unpaidBills(ym),
+  };
+}
+export async function saveGoals(patch) {
+  const goals = { emergencyTarget: 300000, emergencyCurrent: 0, revenue: {}, ...(db.settings().goals || {}), ...patch };
+  if (patch.revenueMonth) {
+    goals.revenue = { ...(db.settings().goals?.revenue || {}), [patch.revenueMonth]: patch.revenueValue };
+    delete goals.revenueMonth; delete goals.revenueValue;
+  }
+  await db.saveSettings({ goals });
+}
