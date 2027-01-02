@@ -1,7 +1,7 @@
 // 資料層：有 Firebase 設定就用 Firestore（雲端同步＋離線暫存），沒有就用本機試用模式。
 import { firebaseConfig } from './config.js';
 
-export const COLLECTIONS = ['events', 'transactions', 'accounts', 'categories', 'shortcuts', 'settings'];
+export const COLLECTIONS = ['events', 'transactions', 'accounts', 'categories', 'shortcuts', 'settings', 'loans', 'fixedBills'];
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2';
 
 const cache = Object.fromEntries(COLLECTIONS.map(c => [c, new Map()]));
