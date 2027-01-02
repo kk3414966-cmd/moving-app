@@ -707,6 +707,54 @@ function jobCard(e) {
     ${unassigned(e) ? `<button type="button" class="jw-assign" data-s-edit="crew" data-eid="${e.id}">派人</button>` : ''}
   </article>`;
 }
+// 行事曆點一天：下面展開當天工作單（跟原本「工作」頁同一批行程）
+export function calDayPanel(date) {
+  const t = today();
+  const jobs = jobsOn(date);
+  const others = db.all('events').filter(e => e.type !== 'job' && L.covers(e, date));
+  const info = L.dayInfo(date);
+  const word = date === t ? '今天' : date === addDays(t, 1) ? '明天' : date === addDays(t, -1) ? '昨天' : '';
+  const x = new Date(date + 'T00:00:00');
+  const cards = jobs.map(e => {
+    const [chip, cls] = chipOf(e);
+    const people = peopleOf(e);
+    const items = itemsOf(e), note = e.staffNote || autoNote(e);
+    const tone = e.done ? 'done' : needsPeople(e) ? 'need' : '';
+    const helpers = people.map(st => {
+      const a = ackOf(st, e.id);
+      const step = a.end ? `完成 ${String(a.end).slice(11, 16) || ''}`.trim() : a.start ? `抵達 ${String(a.start).slice(11, 16) || ''}`.trim() : a.depart ? '已出發' : a.got ? '已收到' : '還沒看';
+      const photos = (a.photos?.before || 0) + (a.photos?.after || 0);
+      return `<div class="cal-help"><span>👷 ${esc(st.name)} ${esc(step)}${photos ? `　照片 ${photos} 張` : ''}</span>
+        ${canResetAck(e, st) ? `<button type="button" class="sm" data-s-reset="${st.id}" data-eid="${e.id}">重設</button>` : ''}</div>`;
+    }).join('');
+    return `<article class="cal-job ${tone}" data-s-job="${e.id}">
+      <div class="cal-job-top"><b>${esc(timeOf(e))}${e.endTime ? '–' + esc(e.endTime) : ''}　${esc(routeOf(e))}</b>
+        ${chip ? `<span class="jw-chip ${cls}">${esc(chip)}</span>` : ''}</div>
+      <p>📍 ${esc(e.client || '未填客人')}　${esc(truckOf(e))}</p>
+      <p>👷 ${people.length ? esc(people.map(s => s.name).join('、')) : '<b class="jw-none">尚未派人</b>'}</p>
+      ${e.done ? `<p>💰 實收 ${money(e.amount)}${e.payWay ? '　' + PAYWAY[e.payWay] : ''}</p>` : ''}
+      ${items ? `<p>📦 ${esc(items).replace(/\n/g, '、')}</p>` : ''}
+      ${note ? `<p class="jw-note">⚠ ${esc(note).replace(/\n/g, ' ')}</p>` : ''}
+      ${helpers}
+      ${e.done ? `<button type="button" class="wide" data-s-undone="${e.id}">取消完成</button>` : ''}
+      <div class="cal-job-btns">
+        ${unassigned(e) ? `<button type="button" class="primary" data-s-edit="crew" data-eid="${e.id}">派人</button>` : `<button type="button" data-s-edit="crew" data-eid="${e.id}">換人</button>`}
+        <button type="button" data-c-edit="${e.id}">修改</button>
+        <button type="button" data-s-edit="pay" data-eid="${e.id}">這趟薪水</button>
+        ${e.done || e.date < t ? '' : `<button type="button" data-c-pub="${e.id}">${isPublished(e) ? '已發布' : unassigned(e) ? '發布找人' : '發布'}</button>`}
+      </div>
+    </article>`;
+  }).join('') || '<p class="muted center">這天沒有工作</p>';
+  const otherHtml = others.map(e => `<div class="trow" data-c-ev="${e.id}"><span class="tt-time">${e.allDay || !e.time ? '全天' : e.time}</span><span class="tt-title">${esc(e.title || '')}</span></div>`).join('');
+  return `<section class="cal-day">
+    <h3>${x.getMonth() + 1}月${x.getDate()}日（${WEEK[x.getDay()]}）${word ? `　${word}` : ''}</h3>
+    ${cards}
+    ${otherHtml ? `<h4 class="day-sec">其他行程</h4>${otherHtml}` : ''}
+    ${info.workIncome || info.workCost ? `<p class="muted">這天收支：收入 <b class="g">+${money(info.workIncome)}</b>　支出 <b class="r">−${money(info.workCost)}</b>　淨賺 ${money(info.net)}</p>` : ''}
+    <p class="muted">在這裡改時間、派人、記收入，行事曆和工作單會一起更新，不用兩邊各改一次。</p>
+  </section>`;
+}
+
 export function staffView() {
   const t = today();
   if (!listDay) listDay = t;

@@ -318,6 +318,17 @@ td.ttl { text-align: left !important; }
 .goal-bill i { font-style: normal; font-size: 12px; font-weight: 700; }
 #goalform label { display: block; margin: 8px 0; }
 #goalform input { margin-top: 4px; }
+.cal-day { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin: 12px 0 80px; }
+.cal-day h3 { margin: 0 0 8px; }
+.cal-job { border: 1px solid var(--line); border-left: 4px solid #2ecc87; border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.cal-job.need { border-left-color: var(--orange); }
+.cal-job.done { border-left-color: #2ecc87; }
+.cal-job p { margin: 4px 0; }
+.cal-job-top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.cal-job-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cal-job-btns button { flex: 1; min-width: 72px; }
+.cal-help { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; margin-top: 4px; }
+.jw-note { color: var(--orange); }
 .new-tag { font-style: normal; background: #e3f5ea; color: var(--green); border-radius: 8px; padding: 0 6px; font-size: 12px; }
 .rp-split { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
 .rp-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }

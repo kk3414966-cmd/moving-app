@@ -486,7 +486,7 @@ function openModal(html) {
 const modalHead = (title, back) => `<div class="modal-head">${back ? '<button class="icon-btn" data-back aria-label="回設定">‹</button>' : ''}<h3>${esc(title)}</h3><button class="icon-btn x" data-close aria-label="關閉">✕</button></div>`;
 function closeModal() {
   $('#modal').classList.remove('open'); $('#modal-body').innerHTML = '';
-  if (state.tab === 'staff') render(); // 員工頁：關掉派工視窗後更新清單
+  if (state.tab === 'cal') render(); // 行事曆：關掉派工視窗後更新當天卡片
   if (modalPushed) { modalPushed = false; modalBacking = true; history.back(); }
 }
 window.addEventListener('popstate', () => {
@@ -903,7 +903,7 @@ function render() {
     } else quoteApi.refresh();
     if (view.firstChild !== quoteRoot) { view.innerHTML = ''; view.appendChild(quoteRoot); }
   } else {
-    view.innerHTML = state.tab === 'chat' ? chatView() : state.tab === 'cal' ? CAL.calView() : state.tab === 'staff' ? S.staffView() : statsView();
+    view.innerHTML = state.tab === 'chat' ? chatView() : state.tab === 'cal' ? CAL.calView() : statsView();
   }
   document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
   $('#composer').classList.toggle('hide', state.tab !== 'chat');
@@ -915,7 +915,7 @@ function render() {
 
 // 左滑／右滑切換分頁：對話框 ⇄ 行事曆 ⇄ 統計
 // 不搶別人的手勢：月曆格子（本來就是左右滑換月）、彈出視窗、輸入框、可橫向捲動的區塊（常用記帳按鈕）、長按拖移中都不切
-const TAB_ORDER = ['chat', 'cal', 'stats', 'quote', 'staff'];
+const TAB_ORDER = ['chat', 'cal', 'stats', 'quote'];
 let swipe0 = null;
 document.addEventListener('touchstart', e => {
   const el = e.target;
@@ -964,7 +964,7 @@ document.addEventListener('click', async e => {
   else if (d.fixPaid) { L.toggleFixedPaid(d.fixPaid, state.statsYm).then(() => render()); }
   else if (d.goalEdit) openGoalEditor(d.goalEdit);
   else if (d.close !== undefined) closeModal();
-  else if (d.day) CAL.openDay(d.day);
+  else if (d.day) { state.tab = 'cal'; state.selDay = d.day; state.calYm = d.day.slice(0, 7); render(); }
   else if (d.sc) { const tx = db.get('transactions', d.sc); if (tx) submitInput(txInput(tx)); }
   else if (d.prefill) { closeModal(); state.tab = 'chat'; render(); const i = $('#input'); i.value = d.prefill; i.focus(); }
   else if (d.export) doExport(d.export);
