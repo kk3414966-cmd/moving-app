@@ -303,6 +303,21 @@ td.ttl { text-align: left !important; }
 .fix-main { flex: 1; min-width: 0; }
 .fix-main small { display: block; }
 .warn-t { color: var(--orange); }
+.goals-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+.goals-card h3 { margin: 0 0 8px; }
+.goal-block { padding: 8px 0; border-top: 1px solid var(--line); }
+.goal-block[data-goal-edit] { cursor: pointer; }
+.goal-h, .goal-f { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.goal-bar { height: 8px; background: #e6eaf2; border-radius: 8px; overflow: hidden; margin: 6px 0; }
+.goal-bar i { display: block; height: 100%; background: #2ecc87; }
+.goal-bar.blue i { background: #2f7de1; }
+.goal-bill { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; margin-top: 6px; }
+.goal-bill.overdue { background: #fdecea; color: var(--red); }
+.goal-bill.soon { background: #fff4e8; color: #b86a12; }
+.goal-bill b { flex: 1; }
+.goal-bill i { font-style: normal; font-size: 12px; font-weight: 700; }
+#goalform label { display: block; margin: 8px 0; }
+#goalform input { margin-top: 4px; }
 .new-tag { font-style: normal; background: #e3f5ea; color: var(--green); border-radius: 8px; padding: 0 6px; font-size: 12px; }
 .rp-split { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
 .rp-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }

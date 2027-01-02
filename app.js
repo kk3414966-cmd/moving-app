@@ -62,6 +62,71 @@ function chatPanel() {
   </aside>`;
 }
 
+function goalsCard() {
+  const ym = today().slice(0, 7);
+  db.ensureMonths(ym, 12, 0);
+  const g = L.monthGoals(ym);
+  const unpaid = g.unpaid;
+  const bills = unpaid.map(x => `<div class="goal-bill ${x.overdue ? 'overdue' : 'soon'}">
+      <span>${x.day}／${+ym.slice(5)}</span><b>${esc(x.name)}</b><em>${money(x.amount)}</em>
+      <i>${x.overdue ? '逾期' : '未繳'}</i></div>`).join('') || '<p class="muted">這個月沒有未繳的固定支出</p>';
+  return `<section class="goals-card">
+    <h3>這個月的目標</h3>
+    <div class="goal-block" data-goal-edit="revenue">
+      <div class="goal-h"><b>本月營業額</b><span>已接 ${g.jobs} 件</span></div>
+      <div class="goal-bar"><i style="width:${g.revenueGoal ? Math.min(100, Math.round(g.earned / g.revenueGoal * 100)) : 0}%"></i></div>
+      <div class="goal-f"><span>已賺 <b>${money(g.earned)}</b>／目標 ${money(g.revenueGoal)}</span>
+        <span class="warn-t">還差 ${money(g.remain)}${g.moreJobs ? ` ≈ 再 ${g.moreJobs} 件` : ''}</span></div>
+    </div>
+    <div class="goal-block" data-goal-edit="emergency">
+      <div class="goal-h"><b>存錢目標・緊急預備金</b><span>${g.emergencyPct}%</span></div>
+      <div class="goal-bar blue"><i style="width:${g.emergencyPct}%"></i></div>
+      <div class="goal-f"><span>${money(g.emergencyCurrent)}／${money(g.emergencyTarget)}</span><span>還差 ${money(g.emergencyLeft)}</span></div>
+    </div>
+    <div class="goal-block">
+      <div class="goal-h"><b>這個月可投資</b><span>本月還款 ${money(g.repay)}</span></div>
+      <div class="goal-f"><span>收入 ${money(g.income)} − 支出 ${money(g.expense)} − 還本金 ${money(g.principal)}</span>
+        <b>${money(g.investable)}</b></div>
+      <p class="muted">儲蓄率 ${Math.round(g.saveRate * 100)}%（可投資 ÷ 收入）</p>
+    </div>
+    <div class="goal-block">
+      <div class="goal-h"><b>還沒繳</b><span class="warn-t">${unpaid.length} 筆・${money(unpaid.reduce((s, x) => s + x.amount, 0))}</span></div>
+      ${bills}
+    </div>
+    <p class="muted">點營業額或緊急預備金可以改數字。目標預設是去年同月加一成，和近三個月平均，取比較大的。</p>
+  </section>`;
+}
+function openGoalEditor(which) {
+  const ym = today().slice(0, 7), g = L.monthGoals(ym);
+  if (which === 'revenue') {
+    openModal(`${modalHead('改本月營業額目標')}
+      <form id="goalform">
+        <p class="muted">沒改的話，預設是 ${money(g.autoGoal)}（去年同月 × 1.05，和近 3 個月平均，取比較大的）。</p>
+        <label>這個月目標<input name="revenue" type="number" inputmode="numeric" value="${g.revenueGoal}"></label>
+        <div class="row"><button class="primary" type="submit">儲存</button><button type="button" data-goal-reset="revenue">改回預設</button><button type="button" data-close>取消</button></div>
+      </form>`);
+  } else {
+    openModal(`${modalHead('改緊急預備金')}
+      <form id="goalform">
+        <p class="muted">預設目標 300,000，放在安聯基金。目前金額請自己填。</p>
+        <label>目前有多少<input name="emergencyCurrent" type="number" inputmode="numeric" value="${g.emergencyCurrent}"></label>
+        <label>目標<input name="emergencyTarget" type="number" inputmode="numeric" value="${g.emergencyTarget}"></label>
+        <div class="row"><button class="primary" type="submit">儲存</button><button type="button" data-close>取消</button></div>
+      </form>`);
+  }
+  const f = $('#goalform');
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    if (which === 'revenue') await L.saveGoals({ revenueMonth: ym, revenueValue: Math.round(+f.revenue.value || 0) });
+    else await L.saveGoals({ emergencyCurrent: Math.round(+f.emergencyCurrent.value || 0), emergencyTarget: Math.round(+f.emergencyTarget.value || 0) });
+    toast('已儲存'); closeModal(); render();
+  };
+  f.querySelector('[data-goal-reset]')?.addEventListener('click', async () => {
+    const revenue = { ...(db.settings().goals?.revenue || {}) }; delete revenue[ym];
+    await L.saveGoals({ revenue }); toast('已改回預設'); closeModal(); render();
+  });
+}
+
 function chatView() {
   const ym = today().slice(0, 7), bills = L.cardBills(ym), d = +today().slice(8);
   const unpaid = ACTIVE_BANKS.filter(b => bills.bills[b] > 0 && bills.paidBy[b] < bills.bills[b]);
@@ -84,7 +149,7 @@ function chatView() {
       <div class="msg bot">${g.items.map(recCard).join('')}</div>`;
   }).join('');
   const examples = ['-120晚餐', '+500 回收紙箱', '1105 14:00 03.西屯太平0.3 王小明 賴', '老婆上課 1109、10、11'];
-  return `<div class="chat-wrap"><div class="chat">${banners.join('')}
+  return `<div class="chat-wrap"><div class="chat">${goalsCard()}${banners.join('')}
     <div id="log">${log || `<div class="welcome"><div class="w-ico">💬</div><h3>打一句話就記好了</h3><p class="muted">支出、收入、工作、行程都打在下面，按 Enter 存檔。點一點試試看：</p>
       <div class="ex">${examples.map(x => `<button data-prefill="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`}</div>
     ${state.busy ? `<div class="msg bot"><div class="typing">${esc(state.busy)}</div></div>` : ''}</div>${chatPanel()}</div>`;
@@ -842,7 +907,6 @@ function render() {
   }
   document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
   $('#composer').classList.toggle('hide', state.tab !== 'chat');
-  $('#shortcuts').innerHTML = recentTx().map(t => `<button data-sc="${t.id}">${esc(txLabel(t))}</button>`).join('');
   $('#net').textContent = navigator.onLine ? '' : '離線中';
   if (state.tab === 'chat') { const log = $('#log'); if (log) log.scrollTop = log.scrollHeight; window.scrollTo(0, document.body.scrollHeight); }
   else if (state.lastTab !== state.tab) window.scrollTo(0, 0);
@@ -856,7 +920,7 @@ let swipe0 = null;
 document.addEventListener('touchstart', e => {
   const el = e.target;
   const skip = e.touches.length !== 1 || $('#modal').classList.contains('open') ||
-    el.closest('#calgrid, textarea, input, select, canvas, #qroot, #shortcuts, .tip, .bars, .jw-week');
+    el.closest('#calgrid, textarea, input, select, canvas, #qroot, .tip, .bars, .jw-week');
   swipe0 = skip ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
 }, { passive: true });
 document.addEventListener('touchend', e => {
@@ -878,7 +942,7 @@ document.addEventListener('click', async e => {
     ht.classList.toggle('open'); return;
   }
   if (!ht) document.querySelectorAll('.has-tip.open').forEach(x => x.classList.remove('open'));
-  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-scat],[data-sbiz],[data-sacc],[data-ssub],[data-loan-new],[data-loan-edit],[data-loan-sort],[data-loan-repay],[data-fix-new],[data-fix-edit],[data-fix-paid],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],#gear');
+  const t = e.target.closest('[data-tab],[data-edit],[data-ev],[data-act],[data-stats],[data-scat],[data-sbiz],[data-sacc],[data-ssub],[data-loan-new],[data-loan-edit],[data-loan-sort],[data-loan-repay],[data-fix-new],[data-fix-edit],[data-fix-paid],[data-goal-edit],[data-close],[data-sc],[data-prefill],[data-go],[data-export],[data-day],#gear');
   if (!t) return;
   const d = t.dataset;
   if (t.id === 'gear') return settingsView();
@@ -898,6 +962,7 @@ document.addEventListener('click', async e => {
   else if (d.fixNew !== undefined) openFixedForm();
   else if (d.fixEdit) openFixedForm(d.fixEdit);
   else if (d.fixPaid) { L.toggleFixedPaid(d.fixPaid, state.statsYm).then(() => render()); }
+  else if (d.goalEdit) openGoalEditor(d.goalEdit);
   else if (d.close !== undefined) closeModal();
   else if (d.day) CAL.openDay(d.day);
   else if (d.sc) { const tx = db.get('transactions', d.sc); if (tx) submitInput(txInput(tx)); }
