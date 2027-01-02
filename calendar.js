@@ -4,7 +4,7 @@
 import * as db from './store.js';
 import * as L from './ledger.js';
 import { parseLine, unglue, ymd, guessCategory, ACTIVE_BANKS } from './parser.js';
-import { isPublished, togglePublish } from './staff.js';
+import { isPublished, togglePublish, calDayPanel } from './staff.js';
 
 let C; // 從 app.js 傳進來：openModal, closeModal, toast, render, editTx, state
 export const initCalendar = ctx => { C = ctx; };
@@ -134,7 +134,7 @@ export function calView() {
   }
   return `${head(`${y}年${m}月`)}
     <div class="twk">${['一', '二', '三', '四', '五', '六', '日'].map((w, i) => `<div class="${i === 5 ? 'sat' : i === 6 ? 'sun' : ''}">${w}</div>`).join('')}</div>
-    <div id="calgrid" class="tmonth">${html}</div>${fab()}`;
+    <div id="calgrid" class="tmonth">${html}</div>${calDayPanel(st.selDay || today())}${fab()}`;
 }
 
 const head = title => `<div class="cal-head"><h2>${title}</h2>
@@ -142,6 +142,7 @@ const head = title => `<div class="cal-head"><h2>${title}</h2>
   <button data-c-prev aria-label="上一個">‹</button><button data-c-next aria-label="下一個">›</button>
   <span class="seg-toggle"><button data-c-mode="month" class="${C.state.calMode !== 'week' ? 'on' : ''}">月</button><button data-c-mode="week" class="${C.state.calMode === 'week' ? 'on' : ''}">週</button></span></div></div>
   <div class="cal-show">${SHOWS.map(([k, t]) => `<button data-c-show="${k}" class="${show() === k ? 'on' : ''}">${t}</button>`).join('')}
+    <button type="button" data-s-payroll>💰 薪資</button><button type="button" data-s-editor>⚙ 員工</button>
     ${show() === 'money' ? '' : '<span class="muted">每天右下：<b class="g">+收入</b> <b class="r">−支出</b></span>'}</div>`;
 const fab = () => `<button class="fab" data-c-new aria-label="新增行程">＋</button>`;
 
@@ -162,7 +163,7 @@ function weekView() {
         : `<div class="wi ${isLate(it.rec) ? 'late' : ''}" data-c-ev="${it.id}"><i style="background:${colorOf(it.rec)}"></i><span class="wt">${timeText(it.rec)}</span>${esc(evTitle(it.rec))}</div>`).join('') || '<span class="muted">　</span>'}</div></div>`;
   }).join('');
   const t = `${+mon.slice(5, 7)}月${+mon.slice(8)}日 – ${+days[6].slice(5, 7)}月${+days[6].slice(8)}日`;
-  return `${head(t)}<div id="calgrid" class="tweekview">${rows}</div>${fab()}`;
+  return `${head(t)}<div id="calgrid" class="tweekview">${rows}</div>${calDayPanel(st.selDay || today())}${fab()}`;
 }
 
 // ================= 當天清單 =================
@@ -665,7 +666,7 @@ document.addEventListener('click', async ev => {
       g.querySelector(`[name=label][value="${draft.label}"]`)?.click();
     });
   }
-  if (d.cPub) { if (await togglePublish(d.cPub)) openDay(st.selDay, !!pick); }
+  if (d.cPub) { if (await togglePublish(d.cPub)) C.render(); }
   else if (d.cEv) openForm(d.cEv);
   else if (d.cTx) C.editTx(d.cTx);
   else if (d.cNew !== undefined) openForm(null, d.cNew || st.selDay || today());
